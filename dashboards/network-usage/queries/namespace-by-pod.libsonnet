@@ -38,12 +38,13 @@ local bandwidth(dir, by, config) =
   gaugeTransmitBandwidth(config)::
     bandwidth('transmit', ['k8s_namespace_name'], config),
 
-  // The Current Network Usage table joins these on k8s_pod_name.
+  // Upstream groups by pod alone; with several namespaces selected that would
+  // sum same-named pods from different namespaces into one series.
   receiveBandwidth(config)::
-    bandwidth('receive', ['k8s_pod_name'], config),
+    bandwidth('receive', ['k8s_namespace_name', 'k8s_pod_name'], config),
 
   transmitBandwidth(config)::
-    bandwidth('transmit', ['k8s_pod_name'], config),
+    bandwidth('transmit', ['k8s_namespace_name', 'k8s_pod_name'], config),
 
   receivePackets(config)::
     '0',

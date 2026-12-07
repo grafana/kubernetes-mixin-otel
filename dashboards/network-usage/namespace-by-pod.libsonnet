@@ -16,26 +16,38 @@ local merged(config) = {
   },
 } + k8sMixinNamespaceByPod;
 
-// Upstream joins and renames on `pod`; ours is `k8s_pod_name`. The rename to
-// `Pod` also keeps the drill-down link's ${__data.fields.Pod} working.
+// Rows are keyed by namespace and pod, since the namespace variable is
+// multi-select. joinByField takes a single field, so `merge` replaces it: it
+// matches rows on every label the queries share.
 local updateTransformation(t) =
   if t.id == 'joinByField' then
-    t { options+: { byField: 'k8s_pod_name' } }
+    { id: 'merge', options: {} }
   else if t.id == 'organize' then
-    local renamePod(o) = { [if k == 'pod' then 'k8s_pod_name' else k]: o[k] for k in std.objectFields(o) };
+    local index = t.options.indexByName;
+    local rename = t.options.renameByName;
     t {
       options+: {
-        indexByName: renamePod(t.options.indexByName),
-        renameByName: renamePod(t.options.renameByName),
+        // Namespace takes the pod column's place; the columns after it shift right.
+        indexByName: {
+          [k]: if index[k] > index.pod then index[k] + 1 else index[k]
+          for k in std.objectFields(index)
+          if k != 'pod'
+        } + { k8s_namespace_name: index.pod, k8s_pod_name: index.pod + 1 },
+        renameByName: {
+          [k]: rename[k]
+          for k in std.objectFields(rename)
+          if k != 'pod'
+        } + { k8s_namespace_name: 'Namespace', k8s_pod_name: rename.pod },
       },
     }
   else
     t;
 
-// Upstream's single-select `var-namespace=${namespace}` renders a multi-select
-// value as `{a,b}`, which the Pod dashboard reads as one namespace.
+// Link to the row's own namespace. Upstream's `var-namespace=${namespace}`
+// renders a multi-select value as `{a,b}`, which the Pod dashboard reads as one
+// namespace.
 local fixLinkUrl(url) =
-  std.strReplace(url, 'var-cluster=${cluster}&var-namespace=${namespace}', '${cluster:queryparam}&${namespace:queryparam}');
+  std.strReplace(url, 'var-cluster=${cluster}&var-namespace=${namespace}', '${cluster:queryparam}&var-namespace=${__data.fields.Namespace}');
 
 local updateOverride(o) =
   o {
@@ -61,6 +73,13 @@ local updateOverride(o) =
         // puts every selected namespace's name on each per-namespace gauge.
         + (if panel.type == 'gauge' then {
              fieldConfig+: { defaults+: { displayName: '${__field.labels.k8s_namespace_name}' } },
+           } else {})
+        // With namespace and pod labels, Grafana's auto legend shows the whole label set.
+        + (if panel.type == 'timeseries' then {
+             targets: [
+               t + (if std.member(t.expr, 'k8s_pod_name') then { legendFormat: '{{k8s_namespace_name}}/{{k8s_pod_name}}' } else {})
+               for t in panel.targets
+             ],
            } else {})
         + (if std.objectHas(panel, 'transformations') then {
              transformations: [updateTransformation(t) for t in panel.transformations],
