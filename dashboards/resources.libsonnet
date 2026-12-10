@@ -1,3 +1,5 @@
 (import 'resources/cluster.libsonnet') +
 (import 'resources/namespace.libsonnet') +
+(import 'resources/node.libsonnet') +
+(import 'resources/nodes-overview.libsonnet') +
 (import 'resources/pod.libsonnet')

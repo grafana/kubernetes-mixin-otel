@@ -13,6 +13,7 @@ local promql = tsqtsq.promql;
 
 local maxBy = activePods.containerMaxBy;
 local podMaxBy = activePods.podMaxBy;
+local nodeMaxBy = ['k8s_cluster_name', 'k8s_node_name'];
 
 local selector = selectors.selector;
 local maybeWithGrouping = grouping.maybeWithGrouping;
@@ -33,6 +34,12 @@ local activeOnly = activePods.activeOnly;
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: selector(metric, values, attributes, config=config) }),
+    }),
+
+  metricSumNodeLevel(metric, values, by=null, attributes=[], config)::
+    promql.sum({
+      by: maybeWithGrouping(by, config),
+      expr: promql.max({ by: maybeWithGrouping(nodeMaxBy, config), expr: selector(metric, values, attributes, config=config) }),
     }),
 
   rateSum(metric, values, by=null, attributes=[], config)::
