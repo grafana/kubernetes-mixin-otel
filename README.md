@@ -140,6 +140,22 @@ _config+:: {
 },
 ```
 
+`useInfoForNodes` (default `false`, experimental) — attributes pod and container metrics to their node via PromQL `info()` lookups against `target_info` instead of requiring `k8s_node_name` to be copied onto every pod and container datapoint. Applies to `K8sNodeEviction`, `K8sNodeTooManyPods`, **Compute Resources / Node (Pods)**, and **Compute Resources / Nodes Overview** (node-scoped metrics such as `k8s_node_condition_*`, `k8s_node_allocatable_*`, `system_cpu_logical_count`, and `system_memory_limit_bytes` still keep `k8s_node_name` as their identity):
+
+```jsonnet
+_config+:: {
+  useInfoForNodes: true,
+},
+```
+
+Requirements and limitations:
+
+- **Experimental PromQL flag required:** Prometheus or Mimir must enable `promql-experimental-functions` (for example `--enable-feature=promql-experimental-functions` in Prometheus, or `info` in Mimir's `enabled_promql_experimental_functions`). Loading the generated alert rules on a backend without this flag fails the entire rule group.
+- **Upstream `info()` prerequisites:** Single-container pods collected with `k8s_cluster` and `kubeletstats` emit multiple same-timestamp `target_info` series sharing `(job, instance)` that agree on `k8s_node_name`; backends need agreeing-duplicate `info()` support ([prometheus/prometheus#20814](https://github.com/prometheus/prometheus/pull/20814), [grafana/mimir#17707](https://github.com/grafana/mimir/pull/17707)). **Node (Pods)** also benefits from `info()` filter pushdown ([prometheus/prometheus#20702](https://github.com/prometheus/prometheus/pull/20702), [grafana/mimir#17645](https://github.com/grafana/mimir/pull/17645)) to avoid scanning every pod in the cluster before filtering to `$node`.
+- **Service identity & multi-container pods:** OTLP translation only emits `target_info` for resources with `service.name` or `service.instance.id` (enabled by the OTel Collector Helm chart's `kubernetesAttributes` preset; the KWOK collector config does not extract `service.*`). Under that preset, pod-level metrics (`k8s_pod_*`) on multi-container pods lack `service.instance.id` (`instance=""`), so `info()` is guarded by `instance!=""` to prevent cross-pod collisions — leaving multi-container pods unattributed on pod-level queries and alerts (`K8sNodeEviction` passes them through unattributed via `or`) while container-level request/limit queries retain per-container `instance`. Native metadata ("own mode") removes this `(job, instance)` limitation once available.
+- **Multi-cluster `(job, instance)` uniqueness:** `info()` matches `target_info` by `(job, instance)` alone, not `k8s_cluster_name`. If multiple clusters in the same backend share identical `(job, instance)` pairs (for example identically named StatefulSet pods), they can collide in `target_info`.
+- **Migration order:** `info()` preserves an existing `k8s_node_name` label on matching base series, so you can enable `useInfoForNodes: true` first, verify dashboards and alerts, and then remove `k8s.node.name` from the collector's datapoint-copying transform on pod and container metrics.
+
 ## Architecture
 
 For detailed architecture diagrams and setup options (k3d vs KWOK), see [scripts/README.md](scripts/README.md).

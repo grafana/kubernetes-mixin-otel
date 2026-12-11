@@ -1,10 +1,12 @@
 // queries path must match the path in the kubernetes-mixin template
 //
 // Allocatable metrics come from k8sclusterreceiver's opt-in
-// `allocatable_types_to_report: [cpu, memory]`; per-node utilization requires
-// `k8s_node_name` on pod usage series.
+// `allocatable_types_to_report: [cpu, memory]`; per-node utilization reads
+// `k8s_node_name` from pod usage series by default, or via PromQL `info()`
+// when `useInfoForNodes` is true.
 local activePods = import '../../../lib/active_pods.libsonnet';
 local grouping = import '../../../lib/grouping.libsonnet';
+local info = import '../../../lib/info.libsonnet';
 local podStatus = import '../../../lib/pod_status.libsonnet';
 local selectors = import '../../../lib/selectors.libsonnet';
 local commonQueries = import './common.libsonnet';
@@ -23,8 +25,13 @@ local podNodeMaxBy = activePods.podMaxBy + ['k8s_node_name'];
 local byNode = nodeMaxBy;
 
 local utilizationPerNode(usageMetric, allocatableMetric, useRate=false, config) =
-  local rawUsage = selectors.selector(usageMetric, values, config=config);
-  local usageExpr = if useRate then promql.rate({ expr: rawUsage }) else rawUsage;
+  local usageExpr = info.enrichWithNode(
+    usageMetric,
+    values,
+    transform=if useRate then function(s) promql.rate({ expr: s }) else null,
+    keepUnmatched=false,
+    config=config,
+  );
   promql.div({
     left: promql.sum({
       by: grouping.maybeWithGrouping(byNode, config),

@@ -3,8 +3,9 @@
 // Node capacity uses hostmetricsreceiver (`system.cpu.logical.count`,
 // `system.memory.limit`); allocatable uses k8sclusterreceiver's opt-in
 // `allocatable_types_to_report: [cpu, memory]`; pod usage/requests/limits use
-// kubeletstatsreceiver and k8sclusterreceiver with `k8s_node_name` on each
-// series. Swap has no OTel receiver equivalent and returns '0'.
+// kubeletstatsreceiver and k8sclusterreceiver, filtering by `k8s_node_name` on
+// each series by default or via PromQL `info()` when `useInfoForNodes` is true.
+// Swap has no OTel receiver equivalent and returns '0'.
 local commonQueries = import './common.libsonnet';
 
 // Dashboard variable filters, applied as regex matchers to every query.
