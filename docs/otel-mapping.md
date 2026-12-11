@@ -142,7 +142,7 @@ cAdvisor-specific and require the cAdvisor endpoint.
 |-------------------|---------------------|---------------------|-------|
 | `kube_node_status_condition` | `k8s.node.condition_<name>` (per `node_conditions_to_report`) | `k8s.node.condition.status` | This mixin uses the per-condition metrics, one per entry in `node_conditions_to_report` (default `[Ready]`), e.g. `k8s.node.condition_memory_pressure`. The generic `k8s.node.condition` is a separate opt-in metric that carries the type as a `condition` attribute instead |
 | `kube_node_status_allocatable` | `k8s.node.allocatable_cpu`, `k8s.node.allocatable_memory`, `k8s.node.allocatable_pods` (k8sclusterreceiver) | `k8s.node.cpu.allocatable`, `k8s.node.memory.allocatable`, `k8s.node.pod.allocatable` | Emitted only for the types in `allocatable_types_to_report`, which defaults to `[]`. Names differ from semconv |
-| `kube_node_status_capacity` | **No equivalent** | _(not defined in k8s semconv)_ | Not in any receiver |
+| `kube_node_status_capacity` | **No equivalent** in `k8sclusterreceiver` | _(not defined in k8s semconv)_ | Not in `k8sclusterreceiver`; this mixin's `Node (Pods)` dashboard uses `hostmetricsreceiver`'s opt-in `system.cpu.logical.count` and `system.memory.limit` instead (see Section 3) |
 | `kube_node_spec_unschedulable` | **No equivalent** | _(not defined)_ | Not in receiver |
 | `kube_node_spec_taint` | **No equivalent** | _(not defined)_ | Not in receiver |
 | `kube_node_role` | **No equivalent** | _(not defined)_ | Not in receiver |
@@ -194,11 +194,23 @@ covered by `kubeletstatsreceiver` under `k8s.node.*`.
 |-------------------|---------------------|---------------------|-------|
 | `node_cpu_seconds_total` | `system.cpu.time` | `system.cpu.time` | `mode` label → `state` attribute. Attribute values aligned (`user`, `system`, `idle`, `iowait`, etc.) |
 | `node_memory_MemAvailable_bytes` | `system.memory.usage{state=free}` + buffers/cached | _(system semconv)_ | No direct single-metric equivalent; availability must be calculated from multiple states. `k8s.node.memory.available` from kubeletstatsreceiver is the closer match |
-| `node_memory_MemTotal_bytes` | Sum of all `system.memory.usage` states | _(system semconv)_ | Must be derived; no single "total" metric |
+| `node_memory_MemTotal_bytes` | `system.memory.limit` (opt-in) or sum of all `system.memory.usage` states | _(system semconv)_ | `system.memory.limit` is disabled by default; without it, total memory must be derived by summing states |
 | `node_memory_MemFree_bytes` | `system.memory.usage{state=free}` | _(system semconv)_ | Aligned via state attribute |
 | `node_memory_Buffers_bytes` | `system.memory.usage{state=buffered}` | _(system semconv)_ | Aligned |
 | `node_memory_Cached_bytes` | `system.memory.usage{state=cached}` | _(system semconv)_ | Aligned |
 | `node_memory_Slab_bytes` | `system.memory.usage{state=slab_reclaimable}` + `{state=slab_unreclaimable}` | _(system semconv)_ | Split into two states vs one Prometheus metric |
+
+Node capacity metric collection notes:
+
+- `system.cpu.logical.count` (`system_cpu_logical_count`) and `system.memory.limit`
+  (`system_memory_limit_bytes`) are **disabled by default** in `hostmetricsreceiver`
+  and must be enabled explicitly (`scrapers.cpu.metrics.system.cpu.logical.count.enabled: true`
+  and `scrapers.memory.metrics.system.memory.limit.enabled: true`).
+- Both measure host OS capacity from the `hostmetrics` DaemonSet rather than the
+  Kubernetes Node API, so nodes without a collector DaemonSet pod (for example
+  tainted control-plane, GPU/spot nodes lacking tolerations, or virtual/Fargate
+  nodes) will not emit capacity metrics even when `k8sclusterreceiver` reports
+  their `k8s_node_allocatable_*`.
 
 ---
 

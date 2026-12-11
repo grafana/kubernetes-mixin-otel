@@ -1,0 +1,86 @@
+// queries path must match the path in the kubernetes-mixin template
+//
+// Allocatable metrics come from k8sclusterreceiver's opt-in
+// `allocatable_types_to_report: [cpu, memory]`; per-node utilization requires
+// `k8s_node_name` on pod usage series.
+local activePods = import '../../../lib/active_pods.libsonnet';
+local grouping = import '../../../lib/grouping.libsonnet';
+local podStatus = import '../../../lib/pod_status.libsonnet';
+local selectors = import '../../../lib/selectors.libsonnet';
+local commonQueries = import './common.libsonnet';
+local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
+
+local promql = tsqtsq.promql;
+
+local values = {
+  k8s_cluster_name: '${cluster:pipe}',
+};
+
+local nodeMaxBy = ['k8s_cluster_name', 'k8s_node_name'];
+local podNodeMaxBy = activePods.podMaxBy + ['k8s_node_name'];
+// `$cluster` is multi-select (default All); keep cluster alongside node so
+// identically named nodes in different clusters stay separate.
+local byNode = nodeMaxBy;
+
+local utilizationPerNode(usageMetric, allocatableMetric, useRate=false, config) =
+  local rawUsage = selectors.selector(usageMetric, values, config=config);
+  local usageExpr = if useRate then promql.rate({ expr: rawUsage }) else rawUsage;
+  promql.div({
+    left: promql.sum({
+      by: grouping.maybeWithGrouping(byNode, config),
+      expr: promql.max({
+        by: grouping.maybeWithGrouping(podNodeMaxBy, config),
+        expr: usageExpr,
+      }),
+    }),
+    right: commonQueries.metricSumNodeLevel(allocatableMetric, values, by=byNode, config=config),
+  });
+
+{
+  // Node & Pod Count
+  nodeCount(config)::
+    promql.count({
+      expr: promql.max({
+        by: nodeMaxBy,
+        expr: selectors.selector('k8s_node_condition_ready', values, config=config),
+      }),
+    }),
+
+  podCount(config)::
+    promql.count({
+      expr: promql.max({
+        by: activePods.podMaxBy,
+        expr: promql.eq({
+          left: selectors.selector('k8s_pod_phase', values, config=config),
+          right: podStatus.phase.running,
+        }),
+      }),
+    }),
+
+  // CPU
+  cpuAllocatable(config)::
+    commonQueries.metricSumNodeLevel('k8s_node_allocatable_cpu', values, config=config),
+
+  cpuRequests(config)::
+    commonQueries.metricSumActiveOnly('k8s_container_cpu_request', values, values, config=config),
+
+  cpuUsage(config)::
+    commonQueries.rateSumPodLevel('k8s_pod_cpu_time_seconds_total', values, config=config),
+
+  // Memory
+  memoryAllocatable(config)::
+    commonQueries.metricSumNodeLevel('k8s_node_allocatable_memory_bytes', values, config=config),
+
+  memoryRequests(config)::
+    commonQueries.metricSumActiveOnly('k8s_container_memory_request_bytes', values, values, config=config),
+
+  memoryUsage(config)::
+    commonQueries.metricSumPodLevel('k8s_pod_memory_working_set_bytes', values, config=config),
+
+  // Per-node utilisation
+  cpuUtilizationPerNode(config)::
+    utilizationPerNode('k8s_pod_cpu_time_seconds_total', 'k8s_node_allocatable_cpu', useRate=true, config=config),
+
+  memoryUtilizationPerNode(config)::
+    utilizationPerNode('k8s_pod_memory_working_set_bytes', 'k8s_node_allocatable_memory_bytes', useRate=false, config=config),
+}
