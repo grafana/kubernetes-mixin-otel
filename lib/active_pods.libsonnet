@@ -1,4 +1,5 @@
 // Imported by queries and alerts — never import those back.
+local info = import './info.libsonnet';
 local podStatus = import './pod_status.libsonnet';
 local selectors = import './selectors.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
@@ -23,9 +24,16 @@ local phaseSelector(phaseValues, config) =
 // known issue here: https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/36819
 local activeBy(by, phaseValues, config) =
   local uidBy = if std.member(by, 'k8s_pod_uid') then by else by + ['k8s_pod_uid'];
+  // When grouping by node under nodeInfoMode, look up k8s_node_name from
+  // target_info before aggregating away the (job, instance) join labels.
+  local phaseExpr =
+    if std.member(by, 'k8s_node_name') && info.mode(config) != 'off' then
+      info.enrichWithNode('k8s_pod_phase', phaseValues, config=config)
+    else
+      phaseSelector(phaseValues, config);
   local perUidPhase = promql.max({
     by: uidBy,
-    expr: phaseSelector(phaseValues, config),
+    expr: phaseExpr,
   });
   local activePhase = promql.lte({
     left: promql.gte({ left: perUidPhase, right: podStatus.phase.pending }),

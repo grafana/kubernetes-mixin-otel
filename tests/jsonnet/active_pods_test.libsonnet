@@ -34,4 +34,15 @@ local configWithCustomAttributes = config {
     assert joined == expected :
            'activeOnly must join on podMaxBy with a single per-UID phase scan.\nExpected:\n%s\n\nGot:\n%s' % [expected, joined];
     'PASS: activeOnly joins on podMaxBy with a single per-UID phase scan',
+
+  testActivePods_ActiveBy_ResolvesNodeFromTargetInfoWhenGroupingByNode:
+    local configInfo = config { nodeInfoMode: 'targetInfo' };
+    local nodeGrouped = activePods.activeBy(activePods.podMaxBy + ['k8s_node_name'], {}, configInfo);
+    local expected = 'group by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_node_name) (((max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_node_name, k8s_pod_uid) (info(k8s_pod_phase{instance!=""}, {k8s_node_name=~".+"})) >= 1) <= 2))';
+    assert nodeGrouped == expected :
+           'activeBy grouping by node under nodeInfoMode: "targetInfo" must resolve k8s_node_name via info() before per-UID dedup.\nExpected:\n%s\n\nGot:\n%s' % [expected, nodeGrouped];
+    local podOnly = activePods.activeBy(activePods.podMaxBy, {}, configInfo);
+    assert podOnly == activePods.activeBy(activePods.podMaxBy, {}, config) :
+           'activeBy not grouping by node must not call info() on k8s_pod_phase under nodeInfoMode: "targetInfo".\nGot:\n%s' % podOnly;
+    'PASS: activeBy resolves k8s_node_name via info() only when grouping by node',
 }
