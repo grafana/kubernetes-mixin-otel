@@ -1,0 +1,145 @@
+rule_files:
+  - ../../../tmp/info/dashboard_queries.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: Node (Pods) filters pods via target_info, preserves multi-container requests via activeOnly, and keeps node-scoped capacity direct
+    input_series:
+      # Node-scoped capacity/allocatable carry k8s_node_name directly (no target_info).
+      - series: 'system_cpu_logical_count{k8s_cluster_name="c1",k8s_node_name="node-1"}'
+        values: '4x11'
+      - series: 'system_cpu_logical_count{k8s_cluster_name="c1",k8s_node_name="node-2"}'
+        values: '8x11'
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="c1",k8s_node_name="node-1"}'
+        values: '3.8x11'
+      # Single-container active pod on node-1 (no k8s_node_name on pod/container series).
+      - series: 'target_info{job="default/app-a",instance="default.pod-a.main",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'k8s_pod_cpu_time_seconds_total{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+        values: '0+30x10'
+      - series: 'k8s_container_cpu_request{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a",k8s_container_name="main"}'
+        values: '1x11'
+      - series: 'k8s_pod_memory_usage_bytes{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+        values: '500x11'
+      - series: 'k8s_pod_memory_rss_bytes{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+        values: '300x11'
+      - series: 'k8s_pod_phase{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+        values: '2x11'
+      # Multi-container active pod on node-1: pod-level metrics have no instance
+      # (colliding target_info across nodes), while container-level requests have
+      # per-container instance and must survive activeOnly.
+      - series: 'target_info{job="default/mc",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'target_info{job="default/mc",k8s_node_name="node-2"}'
+        values: '1x11'
+      - series: 'target_info{job="default/mc",instance="default.pod-mc.main",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'target_info{job="default/mc",instance="default.pod-mc.sidecar",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'k8s_pod_cpu_time_seconds_total{job="default/mc",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc"}'
+        values: '0+60x10'
+      - series: 'k8s_container_cpu_request{job="default/mc",instance="default.pod-mc.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc",k8s_container_name="main"}'
+        values: '0.5x11'
+      - series: 'k8s_container_cpu_request{job="default/mc",instance="default.pod-mc.sidecar",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc",k8s_container_name="sidecar"}'
+        values: '0.25x11'
+      - series: 'k8s_pod_phase{job="default/mc",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc"}'
+        values: '2x11'
+      # Succeeded pod on node-1 must be excluded from active requests.
+      - series: 'target_info{job="default/done",instance="default.pod-done.main",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'k8s_container_cpu_request{job="default/done",instance="default.pod-done.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-done",k8s_container_name="main"}'
+        values: '2x11'
+      - series: 'k8s_pod_phase{job="default/done",instance="default.pod-done.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-done"}'
+        values: '3x11'
+      # Active pod on node-2 must be excluded when filtering to node-1.
+      - series: 'target_info{job="default/app-b",instance="default.pod-b.main",k8s_node_name="node-2"}'
+        values: '1x11'
+      - series: 'k8s_pod_cpu_time_seconds_total{job="default/app-b",instance="default.pod-b.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-b"}'
+        values: '0+60x10'
+      - series: 'k8s_container_cpu_request{job="default/app-b",instance="default.pod-b.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-b",k8s_container_name="main"}'
+        values: '4x11'
+      - series: 'k8s_pod_phase{job="default/app-b",instance="default.pod-b.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-b"}'
+        values: '2x11'
+    promql_expr_test:
+      - expr: test:node:cpuCapacity
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:node:cpuCapacity'
+            value: 4
+      - expr: test:node:cpuAllocatable
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:node:cpuAllocatable'
+            value: 3.8
+      - expr: test:node:cpuUsageByPod
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:node:cpuUsageByPod{k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+            value: 0.5
+      - expr: test:node:cpuRequestsByPod
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:node:cpuRequestsByPod{k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+            value: 1
+          - labels: 'test:node:cpuRequestsByPod{k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc"}'
+            value: 0.75
+      - expr: test:node:cpuUsageVsRequests
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:node:cpuUsageVsRequests{k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+            value: 0.5
+      - expr: test:node:memoryUsageCacheByPod
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:node:memoryUsageCacheByPod{k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+            value: 200
+
+  - interval: 1m
+    name: Nodes Overview per-node utilization resolves nodes via target_info and skips multi-container pods without colliding
+    input_series:
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="c1",k8s_node_name="node-1"}'
+        values: '4x11'
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="c1",k8s_node_name="node-2"}'
+        values: '2x11'
+      - series: 'k8s_node_allocatable_memory_bytes{k8s_cluster_name="c1",k8s_node_name="node-1"}'
+        values: '1000x11'
+      - series: 'k8s_node_allocatable_memory_bytes{k8s_cluster_name="c1",k8s_node_name="node-2"}'
+        values: '500x11'
+      - series: 'target_info{job="default/app-a",instance="default.pod-a.main",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'k8s_pod_cpu_time_seconds_total{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+        values: '0+60x10'
+      - series: 'k8s_pod_memory_working_set_bytes{job="default/app-a",instance="default.pod-a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-a"}'
+        values: '250x11'
+      - series: 'target_info{job="default/app-b",instance="default.pod-b.main",k8s_node_name="node-2"}'
+        values: '1x11'
+      - series: 'k8s_pod_cpu_time_seconds_total{job="default/app-b",instance="default.pod-b.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-b"}'
+        values: '0+30x10'
+      - series: 'k8s_pod_memory_working_set_bytes{job="default/app-b",instance="default.pod-b.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-b"}'
+        values: '250x11'
+      # Multi-container pod with colliding target_info across nodes must not fail.
+      - series: 'target_info{job="default/mc",k8s_node_name="node-1"}'
+        values: '1x11'
+      - series: 'target_info{job="default/mc",k8s_node_name="node-2"}'
+        values: '1x11'
+      - series: 'k8s_pod_cpu_time_seconds_total{job="default/mc",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc"}'
+        values: '0+60x10'
+      - series: 'k8s_pod_memory_working_set_bytes{job="default/mc",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="pod-mc"}'
+        values: '100x11'
+    promql_expr_test:
+      - expr: test:nodes_overview:cpuUtilizationPerNode
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:nodes_overview:cpuUtilizationPerNode{k8s_cluster_name="c1",k8s_node_name="node-1"}'
+            value: 0.25
+          - labels: 'test:nodes_overview:cpuUtilizationPerNode{k8s_cluster_name="c1",k8s_node_name="node-2"}'
+            value: 0.25
+      - expr: test:nodes_overview:memoryUtilizationPerNode
+        eval_time: 10m
+        exp_samples:
+          - labels: 'test:nodes_overview:memoryUtilizationPerNode{k8s_cluster_name="c1",k8s_node_name="node-1"}'
+            value: 0.25
+          - labels: 'test:nodes_overview:memoryUtilizationPerNode{k8s_cluster_name="c1",k8s_node_name="node-2"}'
+            value: 0.5

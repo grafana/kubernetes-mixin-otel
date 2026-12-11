@@ -1,4 +1,5 @@
 // alerts path must match the path in the kubernetes-mixin template
+local info = import '../lib/info.libsonnet';
 local podStatus = import '../lib/pod_status.libsonnet';
 local selectors = import '../lib/selectors.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
@@ -79,7 +80,12 @@ local promql = tsqtsq.promql;
                 expr: promql.unless({
                   left: promql.max({
                     by: ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name', 'k8s_node_name'],
-                    expr: promql.eq({ left: selectors.withCustomAttributes('k8s_pod_status_reason', $._config), right: podStatus.reason.evicted }),
+                    expr: info.enrichWithNode(
+                      'k8s_pod_status_reason',
+                      transform=function(s) promql.eq({ left: s, right: podStatus.reason.evicted }),
+                      keepUnmatched=true,
+                      config=$._config,
+                    ),
                   }),
                   right: promql.max({
                     by: ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name'],
@@ -106,7 +112,12 @@ local promql = tsqtsq.promql;
                   by: ['k8s_cluster_name', 'k8s_node_name'],
                   expr: promql.max({
                     by: ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name', 'k8s_node_name'],
-                    expr: promql.lte({ left: selectors.withCustomAttributes('k8s_pod_phase', $._config), right: podStatus.phase.running }),
+                    expr: info.enrichWithNode(
+                      'k8s_pod_phase',
+                      transform=function(s) promql.lte({ left: s, right: podStatus.phase.running }),
+                      keepUnmatched=false,
+                      config=$._config,
+                    ),
                   }),
                 }),
                 // ignore nodes with a pod capacity of 1, like AWS Fargate nodes that only exist while their pod runs

@@ -6,6 +6,7 @@
 // pod identity labels -- expressed through the shared tsqtsq primitives.
 local activePods = import '../../../lib/active_pods.libsonnet';
 local grouping = import '../../../lib/grouping.libsonnet';
+local info = import '../../../lib/info.libsonnet';
 local selectors = import '../../../lib/selectors.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
 
@@ -17,23 +18,19 @@ local nodeMaxBy = ['k8s_cluster_name', 'k8s_node_name'];
 
 local selector = selectors.selector;
 local maybeWithGrouping = grouping.maybeWithGrouping;
-
-local maybeRate(expr, useRate) =
-  if useRate then promql.rate({ expr: expr }) else expr;
-
 local activeOnly = activePods.activeOnly;
 
 {
   metricSum(metric, values, by=null, attributes=[], config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: selector(metric, values, attributes, config=config) }),
+      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(metric, values, attributes, config=config) }),
     }),
 
   metricSumPodLevel(metric, values, by=null, attributes=[], config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: selector(metric, values, attributes, config=config) }),
+      expr: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: info.filterByNode(metric, values, attributes, config=config) }),
     }),
 
   metricSumNodeLevel(metric, values, by=null, attributes=[], config)::
@@ -45,13 +42,13 @@ local activeOnly = activePods.activeOnly;
   rateSum(metric, values, by=null, attributes=[], config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: promql.rate({ expr: selector(metric, values, attributes, config=config) }) }),
+      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(metric, values, attributes, useRate=true, config=config) }),
     }),
 
   rateSumPodLevel(metric, values, by=null, attributes=[], config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: promql.rate({ expr: selector(metric, values, attributes, config=config) }) }),
+      expr: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: info.filterByNode(metric, values, attributes, useRate=true, config=config) }),
     }),
 
   // For k8s.pod.network.* metrics: keeps `interface` in the dedup so a pod with
@@ -59,21 +56,21 @@ local activeOnly = activePods.activeOnly;
   rateSumPodNetwork(metric, values, by=null, attributes=[], config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(podMaxBy + ['interface'], config), expr: promql.rate({ expr: selector(metric, values, attributes, config=config) }) }),
+      expr: promql.max({ by: maybeWithGrouping(podMaxBy + ['interface'], config), expr: info.filterByNode(metric, values, attributes, useRate=true, config=config) }),
     }),
 
   rateAvg(metric, values, by=null, attributes=[], config)::
     promql.avg({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: promql.rate({ expr: selector(metric, values, attributes, config=config) }) }),
+      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(metric, values, attributes, useRate=true, config=config) }),
     }),
 
   ratioSum(numeratorMetric, denominatorMetric, values, by=null, useRate=false, config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.div({
-        left: promql.max({ by: maybeWithGrouping(maxBy, config), expr: maybeRate(selector(numeratorMetric, values, config=config), useRate) }),
-        right: promql.max({ by: maybeWithGrouping(maxBy, config), expr: selector(denominatorMetric, values, config=config) }),
+        left: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(numeratorMetric, values, useRate=useRate, config=config) }),
+        right: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(denominatorMetric, values, config=config) }),
       }),
     }),
 
@@ -81,10 +78,10 @@ local activeOnly = activePods.activeOnly;
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.div({
-        left: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: maybeRate(selector(numeratorMetric, values, config=config), useRate) }),
+        left: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: info.filterByNode(numeratorMetric, values, useRate=useRate, config=config) }),
         right: promql.sum({
           by: maybeWithGrouping(podMaxBy, config),
-          expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: selector(denominatorMetric, values, config=config) }),
+          expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(denominatorMetric, values, config=config) }),
         }),
       }),
     }),
@@ -93,8 +90,8 @@ local activeOnly = activePods.activeOnly;
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.sub({
-        left: promql.max({ by: maybeWithGrouping(maxBy, config), expr: selector(metric1, values, config=config) }),
-        right: promql.max({ by: maybeWithGrouping(maxBy, config), expr: selector(metric2, values, config=config) }),
+        left: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(metric1, values, config=config) }),
+        right: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(metric2, values, config=config) }),
       }),
     }),
 
@@ -102,23 +99,23 @@ local activeOnly = activePods.activeOnly;
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.sub({
-        left: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: selector(metric1, values, config=config) }),
-        right: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: selector(metric2, values, config=config) }),
+        left: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: info.filterByNode(metric1, values, config=config) }),
+        right: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: info.filterByNode(metric2, values, config=config) }),
       }),
     }),
 
   metricSumActiveOnly(metric, values, phaseValues, by=null, config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
-      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: activeOnly(selector(metric, values, config=config), phaseValues, config) }),
+      expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: activeOnly(info.filterByNode(metric, values, config=config), info.withoutNode(phaseValues, config), config) }),
     }),
 
   ratioSumActiveOnly(numeratorMetric, denominatorMetric, values, phaseValues, by=null, useRate=false, config)::
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.div({
-        left: promql.max({ by: maybeWithGrouping(maxBy, config), expr: maybeRate(selector(numeratorMetric, values, config=config), useRate) }),
-        right: promql.max({ by: maybeWithGrouping(maxBy, config), expr: activeOnly(selector(denominatorMetric, values, config=config), phaseValues, config) }),
+        left: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(numeratorMetric, values, useRate=useRate, config=config) }),
+        right: promql.max({ by: maybeWithGrouping(maxBy, config), expr: activeOnly(info.filterByNode(denominatorMetric, values, config=config), info.withoutNode(phaseValues, config), config) }),
       }),
     }),
 
@@ -126,13 +123,13 @@ local activeOnly = activePods.activeOnly;
     promql.sum({
       by: maybeWithGrouping(by, config),
       expr: promql.div({
-        left: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: maybeRate(selector(numeratorMetric, values, config=config), useRate) }),
+        left: promql.max({ by: maybeWithGrouping(podMaxBy, config), expr: info.filterByNode(numeratorMetric, values, useRate=useRate, config=config) }),
         right: activeOnly(
           promql.sum({
             by: maybeWithGrouping(podMaxBy, config),
-            expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: selector(denominatorMetric, values, config=config) }),
+            expr: promql.max({ by: maybeWithGrouping(maxBy, config), expr: info.filterByNode(denominatorMetric, values, config=config) }),
           }),
-          phaseValues,
+          info.withoutNode(phaseValues, config),
           config,
         ),
       }),

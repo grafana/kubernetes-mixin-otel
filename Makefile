@@ -25,7 +25,7 @@ endif
 DASHBOARD_LINTER_TARBALL := dashboard-linter_$(GRAFANA_DASHBOARD_LINTER_VERSION)_$(HOST_OS)_$(HOST_ARCH).tar.gz
 DASHBOARD_LINTER_BASE_URL := https://github.com/grafana/dashboard-linter/releases/download/v$(GRAFANA_DASHBOARD_LINTER_VERSION)
 
-PROMETHEUS_VERSION ?= 3.14.0
+PROMETHEUS_VERSION ?= 3.17.0
 PROMTOOL_BIN=$(BIN_DIR)/promtool-$(PROMETHEUS_VERSION)
 PROMETHEUS_TARBALL := prometheus-$(PROMETHEUS_VERSION).$(HOST_OS)-$(HOST_ARCH).tar.gz
 PROMETHEUS_BASE_URL := https://github.com/prometheus/prometheus/releases/download/v$(PROMETHEUS_VERSION)
@@ -220,7 +220,7 @@ dashboards-lint: $(GRAFANA_DASHBOARD_LINTER_BIN) $(OUT_DIR)/.lint
 	@find $(OUT_DIR) -name '*.json' -print0 | xargs -n 1 -0 $(GRAFANA_DASHBOARD_LINTER_BIN) lint --strict
 
 .PHONY: test
-test: test-jsonnet test-jsonnet-errors test-alerts
+test: test-jsonnet test-jsonnet-errors test-alerts test-info
 
 JSONNET_TESTS = $(wildcard tests/jsonnet/*_test.libsonnet)
 
@@ -257,3 +257,13 @@ test-alerts: $(PROMTOOL_BIN) $(RULES_OUT_DIR)/prometheus_alerts.yaml
 	@$(PROMTOOL_BIN) check rules $(RULES_OUT_DIR)/prometheus_alerts.yaml
 	@echo "Running alert unit tests..."
 	@for t in tests/promtool/*-test.yaml; do $(PROMTOOL_BIN) test rules $$t || exit 1; done
+
+.PHONY: test-info
+test-info: $(JSONNET_BIN) $(JSONNET_VENDOR) $(PROMTOOL_BIN)
+	@mkdir -p tmp/info
+	@$(JSONNET_BIN) -J vendor -S -m tmp/info -e "{ 'prometheus_alerts.yaml': std.manifestYamlDoc(((import 'mixin.libsonnet') { _config+:: { useInfoForNodes: true } }).prometheusAlerts) }"
+	@$(JSONNET_BIN) -J vendor -S -m tmp/info tests/promtool/info/render_dashboard_queries.jsonnet
+	@echo "Checking alert and dashboard rules (useInfoForNodes: true)..."
+	@$(PROMTOOL_BIN) check rules --enable-feature=promql-experimental-functions tmp/info/prometheus_alerts.yaml tmp/info/dashboard_queries.yaml
+	@echo "Running promtool unit tests (useInfoForNodes: true)..."
+	@for t in tests/promtool/info/*-test.yaml; do $(PROMTOOL_BIN) test rules --enable-feature=promql-experimental-functions $$t || exit 1; done
