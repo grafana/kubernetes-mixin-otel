@@ -11,9 +11,9 @@ KUBECONFIG_TEMPLATE="${SCRIPT_DIR}/kwok-config/otel-kwokconfig.yaml"
 KUBECONFIG_OUT="/tmp/kwok-kubeconfig"
 
 # renovate: datasource=docker depName=grafana/otel-lgtm
-LGTM_IMAGE="grafana/otel-lgtm:0.28.0@sha256:74bd8c8be4344dd51fb76f2030522e5c886bc585d4e965234a68b49960c98c5e"
+LGTM_IMAGE="grafana/otel-lgtm:0.43.0@sha256:670dc3d8abeb63c9f0192cd1d27bd972c6599d743281e46b20c8d3420094a590"
 # renovate: datasource=docker depName=otel/opentelemetry-collector-contrib
-OTELCOL_IMAGE="otel/opentelemetry-collector-contrib:0.153.0@sha256:2e9646ff882e043b5e046dbad14cf76b59f6cc108053e1e3a863b14d532b43ec"
+OTELCOL_IMAGE="otel/opentelemetry-collector-contrib:0.167.0@sha256:ffa2acd9e578d171f1e75d3df79bf599e9224f6fc23ef5e76f4e7a81aa891c20"
 
 # Configurable node and pod counts (defaults: 1 node, 0 batch pods for parity with dev)
 NODE_COUNT="${NODE_COUNT:-1}"
