@@ -30,21 +30,21 @@ local bandwidth(dir, by, config) =
   });
 
 {
-  // Upstream's gauges have no `by` because its namespace variable is
-  // single-select; ours is multi-select, so group by namespace.
+  // Upstream's gauges have no `by` because its cluster and namespace variables
+  // are single-select; ours are multi-select, so group by both.
   gaugeReceiveBandwidth(config)::
-    bandwidth('receive', ['k8s_namespace_name'], config),
+    bandwidth('receive', ['k8s_cluster_name', 'k8s_namespace_name'], config),
 
   gaugeTransmitBandwidth(config)::
-    bandwidth('transmit', ['k8s_namespace_name'], config),
+    bandwidth('transmit', ['k8s_cluster_name', 'k8s_namespace_name'], config),
 
-  // Upstream groups by pod alone; with several namespaces selected that would
-  // sum same-named pods from different namespaces into one series.
+  // Upstream groups by pod alone; with several clusters or namespaces selected
+  // that would sum same-named pods into one series.
   receiveBandwidth(config)::
-    bandwidth('receive', ['k8s_namespace_name', 'k8s_pod_name'], config),
+    bandwidth('receive', ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name'], config),
 
   transmitBandwidth(config)::
-    bandwidth('transmit', ['k8s_namespace_name', 'k8s_pod_name'], config),
+    bandwidth('transmit', ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name'], config),
 
   receivePackets(config)::
     '0',
