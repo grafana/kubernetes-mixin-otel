@@ -1,0 +1,119 @@
+rule_files:
+  - ../../../tmp/info/prometheus_alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: K8sNodeTooManyPods resolves node via target_info, dedupes scrapes, and skips multi-container pods without colliding
+    input_series:
+      - series: 'k8s_node_allocatable_pods{k8s_cluster_name="c1",k8s_node_name="node-full"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{job="default/app-a",instance="default.a.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="a"}'
+        values: '2x19'
+      - series: 'target_info{job="default/app-a",instance="default.a.main",k8s_node_name="node-full"}'
+        values: '1x19'
+      - series: 'k8s_pod_phase{job="default/app-b",instance="default.b.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="b"}'
+        values: '1x19'
+      - series: 'target_info{job="default/app-b",instance="default.b.main",k8s_node_name="node-full"}'
+        values: '1x19'
+      - series: 'k8s_node_allocatable_pods{k8s_cluster_name="c1",k8s_node_name="node-nearly"}'
+        values: '4x19'
+      - series: 'k8s_pod_phase{job="default/app-c",instance="default.c.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="c"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{job="default/app-c",instance="default.c.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="c",service_instance_id="duplicate"}'
+        values: '2x19'
+      - series: 'target_info{job="default/app-c",instance="default.c.main",k8s_node_name="node-nearly"}'
+        values: '1x19'
+      - series: 'k8s_pod_phase{job="default/app-d",instance="default.d.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="d"}'
+        values: '2x19'
+      - series: 'target_info{job="default/app-d",instance="default.d.main",k8s_node_name="node-nearly"}'
+        values: '1x19'
+      - series: 'k8s_pod_phase{job="default/app-e",instance="default.e.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="e"}'
+        values: '2x19'
+      - series: 'target_info{job="default/app-e",instance="default.e.main",k8s_node_name="node-nearly"}'
+        values: '1x19'
+      # Succeeded pod must not be counted.
+      - series: 'k8s_pod_phase{job="default/app-g",instance="default.g.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="g"}'
+        values: '3x19'
+      - series: 'target_info{job="default/app-g",instance="default.g.main",k8s_node_name="node-nearly"}'
+        values: '1x19'
+      # Multi-container pod (no instance) with colliding target_info across nodes
+      # must neither fail the rule nor miscount onto node-nearly.
+      - series: 'k8s_pod_phase{job="default/mc",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="mc-1"}'
+        values: '2x19'
+      - series: 'target_info{job="default/mc",k8s_node_name="node-nearly"}'
+        values: '1x19'
+      - series: 'target_info{job="default/mc",k8s_node_name="node-full"}'
+        values: '1x19'
+      # Node with allocatable_pods=1 (e.g. Fargate) must still be ignored.
+      - series: 'k8s_node_allocatable_pods{k8s_cluster_name="c1",k8s_node_name="node-one"}'
+        values: '1x19'
+      - series: 'k8s_pod_phase{job="default/app-f",instance="default.f.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="f"}'
+        values: '2x19'
+      - series: 'target_info{job="default/app-f",instance="default.f.main",k8s_node_name="node-one"}'
+        values: '1x19'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: K8sNodeTooManyPods
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: K8sNodeTooManyPods
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              k8s_cluster_name: c1
+              k8s_node_name: node-full
+            exp_annotations:
+              summary: 'Node is close to its pod limit.'
+              description: 'Node node-full is running 100% of its pod limit.'
+              runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8snodetoomanypods'
+
+  - interval: 1m
+    name: K8sNodeEviction resolves node via target_info, ignores pre-existing evictions, and preserves unmatched and multi-container pods unattributed
+    input_series:
+      - series: 'k8s_pod_status_reason{job="default/old",instance="default.old.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="old"}'
+        values: '1x50'
+      - series: 'target_info{job="default/old",instance="default.old.main",k8s_node_name="node-1"}'
+        values: '1x50'
+      - series: 'k8s_pod_status_reason{job="default/new",instance="default.new.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="new"}'
+        values: '_x20 1x30'
+      - series: 'target_info{job="default/new",instance="default.new.main",k8s_node_name="node-1"}'
+        values: '1x50'
+      # Multi-container pod (no instance) with colliding target_info across nodes
+      # must not fail the rule or attach another node; it stays unattributed.
+      - series: 'k8s_pod_status_reason{job="default/mc",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="mc-evicted"}'
+        values: '_x20 1x30'
+      - series: 'target_info{job="default/mc",k8s_node_name="node-1"}'
+        values: '1x50'
+      - series: 'target_info{job="default/mc",k8s_node_name="node-2"}'
+        values: '1x50'
+      # Single-container pod with no target_info must also remain unattributed
+      # (counted together with mc-evicted under empty k8s_node_name).
+      - series: 'k8s_pod_status_reason{job="default/orphan",instance="default.orphan.main",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="orphan"}'
+        values: '_x20 1x30'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: K8sNodeEviction
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: K8sNodeEviction
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              k8s_cluster_name: c1
+              k8s_node_name: node-1
+            exp_annotations:
+              summary: 'Node is evicting pods.'
+              description: 'Node node-1 has evicted 1 pod(s) in the last 15 minutes.'
+              runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8snodeeviction'
+          - exp_labels:
+              severity: info
+              k8s_cluster_name: c1
+            exp_annotations:
+              summary: 'Node is evicting pods.'
+              description: 'Node  has evicted 2 pod(s) in the last 15 minutes.'
+              runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8snodeeviction'
+      - eval_time: 40m
+        alertname: K8sNodeEviction
+        exp_alerts: []
