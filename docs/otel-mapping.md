@@ -192,7 +192,7 @@ covered by `kubeletstatsreceiver` under `k8s.node.*`.
 
 | Prometheus metric | OTel receiver metric | OTel semconv metric | Notes |
 |-------------------|---------------------|---------------------|-------|
-| `node_cpu_seconds_total` | `system.cpu.time` | `system.cpu.time` | `mode` label → `state` attribute. Attribute values aligned (`user`, `system`, `idle`, `iowait`, etc.) |
+| `node_cpu_seconds_total` | `system.cpu.time` | `system.cpu.time` | `mode` label → `state` attribute. IOWait is reported as `wait` instead of `iowait` |
 | `node_memory_MemAvailable_bytes` | `system.memory.usage{state=free}` + buffers/cached | _(system semconv)_ | No direct single-metric equivalent; availability must be calculated from multiple states. `k8s.node.memory.available` from kubeletstatsreceiver is the closer match |
 | `node_memory_MemTotal_bytes` | `system.memory.limit` (opt-in) or sum of all `system.memory.usage` states | _(system semconv)_ | `system.memory.limit` is disabled by default; without it, total memory must be derived by summing states |
 | `node_memory_MemFree_bytes` | `system.memory.usage{state=free}` | _(system semconv)_ | Aligned via state attribute |
@@ -202,6 +202,16 @@ covered by `kubeletstatsreceiver` under `k8s.node.*`.
 
 Node capacity metric collection notes:
 
+- By default the cpu scraper pre-sums `system.cpu.time` across logical CPUs
+  (the per-CPU `cpu` attribute is opt-in). Normalize busy CPU time by
+  `system.cpu.logical.count` (`system_cpu_logical_count`) to obtain a 0–1
+  utilization ratio; the same normalization also works when per-CPU series
+  are enabled.
+- The Kubelet stats API defines `AvailableBytes = memory limit - WorkingSetBytes`,
+  so `k8s.node.memory.limit = k8s.node.memory.working_set + k8s.node.memory.available`.
+  Memory utilization can therefore use `working_set / (working_set + available)`
+  as the equivalent of upstream's `1 - available / total`, without a separate
+  total-memory metric.
 - `system.memory.limit` (`system_memory_limit_bytes`) is **disabled by default** in
   `hostmetricsreceiver`, and `system.cpu.logical.count` (`system_cpu_logical_count`)
   was also disabled by default in older collector releases (such as `0.153.0`). Enable
