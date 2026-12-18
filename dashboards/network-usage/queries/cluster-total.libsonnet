@@ -4,8 +4,8 @@
 // reports network at pod level, with a `direction` attribute instead of
 // separate receive/transmit metrics.
 //
-// Packet, dropped-packet and TCP retransmit counts have no OTel equivalent
-// (see docs/otel-mapping.md), so those panels return '0'. Upstream's
+// Packet, dropped-packet (see docs/otel-mapping.md) and TCP retransmit counts
+// have no OTel equivalent, so those panels return '0'. Upstream's
 // host_network="false" filter has no OTel equivalent either, so host-network
 // pods show their node's traffic.
 local grouping = import '../../../lib/grouping.libsonnet';

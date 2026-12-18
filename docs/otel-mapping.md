@@ -199,7 +199,6 @@ covered by `kubeletstatsreceiver` under `k8s.node.*`.
 | `node_memory_Buffers_bytes` | `system.memory.usage{state=buffered}` | _(system semconv)_ | Aligned |
 | `node_memory_Cached_bytes` | `system.memory.usage{state=cached}` | _(system semconv)_ | Aligned |
 | `node_memory_Slab_bytes` | `system.memory.usage{state=slab_reclaimable}` + `{state=slab_unreclaimable}` | _(system semconv)_ | Split into two states vs one Prometheus metric |
-| `node_netstat_Tcp_RetransSegs`, `node_netstat_Tcp_OutSegs`, `node_netstat_TcpExt_TCPSynRetrans` | **No equivalent** | _(not defined)_ | The network scraper reports connections, packets, drops and errors, but no TCP segment or retransmit counters |
 
 ---
 
@@ -394,7 +393,6 @@ the following gaps must be bridged:
 | Per-container disk I/O (`container_fs_*`) | `prometheusreceiver` scraping cAdvisor |
 | Per-container network (`container_network_*`) | `prometheusreceiver` scraping cAdvisor, or `k8s.pod.network.*` from kubeletstatsreceiver (pod-level only) |
 | Host-network pod filter (`kube_pod_info{host_network="false"}`) | None yet. kubeletstatsreceiver reports a host-network pod's `k8s.pod.network.io` as its node's interface traffic, and no resource attribute marks the pod as host-network, so network dashboards include it |
-| TCP retransmits (`node_netstat_Tcp_*`, `node_netstat_TcpExt_*`) | `prometheusreceiver` scraping node-exporter |
 | `container_memory_cache`, `container_memory_swap` | `prometheusreceiver` scraping cAdvisor |
 | Node allocatable capacity (`kube_node_status_allocatable`) | `prometheusreceiver` scraping kube-state-metrics (semconv defines metrics but no receiver implements them) |
 | Node unschedulable / taints / role | `prometheusreceiver` scraping kube-state-metrics |
