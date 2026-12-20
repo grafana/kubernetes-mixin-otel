@@ -41,6 +41,14 @@
       allowedVersions: "<=2.2.6",
     },
     {
+      // k8s.io/kube-openapi is an indirect dependency of k8s.io/apimachinery
+      // whose schema types (structured-merge-diff major version) must stay
+      // aligned with the k8s.io/* release rather than bumping independently.
+      matchManagers: ["gomod"],
+      matchPackageNames: ["k8s.io/kube-openapi"],
+      enabled: false,
+    },
+    {
       matchManagers: ["jsonnet-bundler"],
       groupName: "jsonnet",
     },
