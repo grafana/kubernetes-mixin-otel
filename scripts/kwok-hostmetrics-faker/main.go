@@ -46,10 +46,12 @@ var (
 )
 
 // CPU scraper attribute keys.
-var (
-	attrCPULogicalNumber = string(semconv.CPULogicalNumberKey)
-	attrCPUMode          = string(semconv.CPUModeKey)
-)
+// hostmetricsreceiver's cpu scraper emits `state` on system.cpu.time and
+// system.cpu.utilization rather than the semconv `cpu.mode` attribute, and
+// reports IOWait as `wait` instead of `iowait`.
+const attrCPUState = "state"
+
+var attrCPULogicalNumber = string(semconv.CPULogicalNumberKey)
 
 // Memory scraper attribute keys.
 var attrMemoryState = string(semconv.SystemMemoryStateKey)
@@ -348,23 +350,23 @@ func buildNodeMetrics(node, cluster string, numCPUs int, start, now time.Time, e
 // CPU scraper metrics
 // ---------------------------------------------------------------------------
 
-var cpuModes = []string{
-	string(systemconv.CPUModeUser),
-	string(systemconv.CPUModeSystem),
-	string(systemconv.CPUModeIdle),
-	string(systemconv.CPUModeNice),
-	string(systemconv.CPUModeIOWait),
-	string(systemconv.CPUModeInterrupt),
-	string(systemconv.CPUModeSteal),
+var cpuStates = []string{
+	"user",
+	"system",
+	"idle",
+	"nice",
+	"wait",
+	"interrupt",
+	"steal",
 }
 
-func cpuRate(mode string) float64 {
-	switch mode {
-	case string(systemconv.CPUModeIdle):
+func cpuRate(state string) float64 {
+	switch state {
+	case "idle":
 		return 0.85
-	case string(systemconv.CPUModeUser):
+	case "user":
 		return 0.10
-	case string(systemconv.CPUModeSystem):
+	case "system":
 		return 0.04
 	default:
 		return 0.002
@@ -374,9 +376,9 @@ func cpuRate(mode string) float64 {
 func cpuMetrics(base []keyValue, numCPUs int, startNano, nowNano string, elapsed float64) []metric {
 	var timeDP, utilDP []numberDataPoint
 	for i := 0; i < numCPUs; i++ {
-		for _, mode := range cpuModes {
-			rate := cpuRate(mode)
-			attrs := withAttrs(base, intAttr(attrCPULogicalNumber, i), strAttr(attrCPUMode, mode))
+		for _, state := range cpuStates {
+			rate := cpuRate(state)
+			attrs := withAttrs(base, intAttr(attrCPULogicalNumber, i), strAttr(attrCPUState, state))
 			timeDP = append(timeDP, counterPoint(attrs, startNano, nowNano, rate*elapsed))
 			utilDP = append(utilDP, gaugePoint(attrs, nowNano, rate))
 		}

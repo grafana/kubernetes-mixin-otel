@@ -47,7 +47,7 @@ cAdvisor-specific and require the cAdvisor endpoint.
 | Prometheus metric | OTel receiver metric | OTel semconv metric | Notes |
 |-------------------|---------------------|---------------------|-------|
 | `container_memory_working_set_bytes` | `container.memory.working_set` | _(not in k8s semconv)_ | Direct equivalent at container scope |
-| `container_memory_rss` | `container.memory.rss` | `k8s.pod.memory.rss` (pod level) | Available per container in receiver. Upstream mixin uses this for `memoryUsageByNamespace`; this mixin uses `k8s.pod.memory.working_set` for consistency with its own pod/namespace usage queries |
+| `container_memory_rss` | `container.memory.rss` | `k8s.pod.memory.rss` (pod level) | Available per container in receiver. Upstream mixin uses this for `memoryUsageByNamespace` and multi-cluster's `"Memory Usage (w/o cache)"`; this mixin uses `k8s.pod.memory.working_set` for `memoryUsageByNamespace` (matching its pod/namespace usage queries) and `k8s.pod.memory.rss` for multi-cluster and explicit RSS panels |
 | `container_memory_cache` | _(not exposed)_ | _(not defined)_ | cAdvisor-only; no equivalent in kubeletstatsreceiver |
 | `container_memory_swap` | _(not exposed)_ | _(not defined)_ | cAdvisor-only; no equivalent |
 
@@ -192,7 +192,7 @@ covered by `kubeletstatsreceiver` under `k8s.node.*`.
 
 | Prometheus metric | OTel receiver metric | OTel semconv metric | Notes |
 |-------------------|---------------------|---------------------|-------|
-| `node_cpu_seconds_total` | `system.cpu.time` | `system.cpu.time` | `mode` label → `state` attribute. Attribute values aligned (`user`, `system`, `idle`, `iowait`, etc.) |
+| `node_cpu_seconds_total` | `system.cpu.time` | `system.cpu.time` | `mode` label → `state` attribute. IOWait is reported as `wait` instead of `iowait` |
 | `node_memory_MemAvailable_bytes` | `system.memory.usage{state=free}` + buffers/cached | _(system semconv)_ | No direct single-metric equivalent; availability must be calculated from multiple states. `k8s.node.memory.available` from kubeletstatsreceiver is the closer match |
 | `node_memory_MemTotal_bytes` | `system.memory.limit` (opt-in) or sum of all `system.memory.usage` states | _(system semconv)_ | `system.memory.limit` is disabled by default; without it, total memory must be derived by summing states |
 | `node_memory_MemFree_bytes` | `system.memory.usage{state=free}` | _(system semconv)_ | Aligned via state attribute |
@@ -202,6 +202,20 @@ covered by `kubeletstatsreceiver` under `k8s.node.*`.
 
 Node capacity metric collection notes:
 
+- Newer collector releases (e.g. `0.167.0`) pre-sum `system.cpu.time` across
+  logical CPUs by default (the per-CPU `cpu` attribute is opt-in), whereas older
+  releases (such as `0.153.0`) emit per-CPU series by default. Divide busy CPU
+  time by total CPU time across all states (guarded with `> 0`) to obtain a 0–1
+  utilization ratio for both shapes without requiring `system.cpu.logical.count`,
+  and filter `k8s_cluster_name!=""`, `k8s_node_name!=""`, and `state!=""` on
+  unfiltered multi-cluster queries so non-Kubernetes hosts and non-`state`
+  producers (such as semconv `cpu_mode`) sharing the datasource are excluded.
+- The Kubelet stats API defines `AvailableBytes = memory limit - WorkingSetBytes`,
+  so the node memory limit equals `k8s.node.memory.working_set + k8s.node.memory.available`
+  (`kubeletstatsreceiver` does not emit a separate limit metric). Memory
+  utilization can therefore use `working_set / (working_set + available)` as the
+  equivalent of upstream's `1 - available / total`, without a separate
+  total-memory metric.
 - `system.memory.limit` (`system_memory_limit_bytes`) is **disabled by default** in
   `hostmetricsreceiver`, and `system.cpu.logical.count` (`system_cpu_logical_count`)
   was also disabled by default in older collector releases (such as `0.153.0`). Enable
