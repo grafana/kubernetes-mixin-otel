@@ -49,6 +49,14 @@
       enabled: false,
     },
     {
+      // Indirect Go module major bumps change the import path (vN -> vN+1),
+      // which cannot compile without a direct dependency migrating first.
+      matchManagers: ["gomod"],
+      matchDepTypes: ["indirect"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    {
       matchManagers: ["jsonnet-bundler"],
       groupName: "jsonnet",
     },
