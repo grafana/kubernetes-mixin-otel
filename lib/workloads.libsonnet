@@ -3,13 +3,15 @@
 // OTel's k8sattributes processor attaches one resource attribute per owner kind
 // (`k8s_<kind>_name`) rather than kube-state-metrics' unified `(workload,
 // workload_type)` recording rule. This module resolves those six attributes into
-// `(workload, workload_type)` in pure PromQL and isolates owner-label lookup so
-// a future `info()` / native-metadata mode can plug into one place.
+// `(workload, workload_type)` in pure PromQL — either directly from promoted
+// series labels (`workloadInfoMode: 'off'`) or from `target_info` via guarded
+// PromQL `info()` (`workloadInfoMode: 'targetInfo'`).
 local activePods = import './active_pods.libsonnet';
 local selectors = import './selectors.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
 
 local promql = tsqtsq.promql;
+local op = tsqtsq.MatchingOperator;
 
 local ownerLabels = [
   'k8s_deployment_name',
@@ -19,6 +21,67 @@ local ownerLabels = [
   'k8s_job_name',
   'k8s_cronjob_name',
 ];
+
+local validInfoModes = ['off', 'targetInfo'];
+local requireInstance = { label: 'instance', operator: op.notEqual, value: '' };
+local optionalOwnerMatchers = [
+  { label: l, operator: op.regexMatch, value: '.*' }
+  for l in ownerLabels
+];
+
+local infoMode(config) =
+  local v = std.get(config, 'workloadInfoMode', 'off');
+  assert std.isString(v) : 'workloadInfoMode must be a string (%s), got %s' % [std.join(' | ', validInfoModes), std.type(v)];
+  assert std.member(validInfoModes, v) : 'workloadInfoMode must be one of %s, got %s' % [validInfoModes, std.manifestJsonMinified(v)];
+  v;
+
+local assertNoOwnerCustomAttributes(metric, config) =
+  local customAttributes = std.get(std.get(config, 'custom', {}), 'attributes', []);
+  local ownerCollisions = [a.label for a in customAttributes if std.member(ownerLabels, a.label)];
+  assert ownerCollisions == [] :
+         'custom.attributes label(s) %s are resolved from target_info when workloadInfoMode is enabled and cannot be matched on %s' % [ownerCollisions, metric];
+  true;
+
+local formatInfoMatchers(matchers) =
+  assert std.length(matchers) > 0 : 'info() data label selector must contain at least one label matcher';
+  '{%s}' % std.join(', ', ['%s%s"%s"' % [m.label, m.operator, m.value] for m in matchers]);
+
+local maybeRate(expr, useRate) =
+  if useRate then promql.rate({ expr: expr }) else expr;
+
+// Attaches OTel's six k8s_<kind>_name owner labels from target_info when
+// workloadInfoMode is enabled; returns the direct metric/rate expression when
+// 'off' (byte-for-byte identical). Guards info() with instance!="" because
+// pod-level metrics on multi-container pods lack service.instance.id under the
+// Helm kubernetesAttributes preset and would otherwise collide on (job, "").
+// info() returns an instant vector, so rate() stays inside it (looking up
+// target_info at the step instant, not across $__rate_interval).
+local enrichWithOwners(metric, values, attributes=[], useRate=false, config) =
+  if infoMode(config) == 'off' then
+    maybeRate(selectors.selector(metric, values, attributes=attributes, config=config), useRate)
+  else
+    assert assertNoOwnerCustomAttributes(metric, config);
+    local metricExpr = maybeRate(
+      selectors.selector(metric, values, attributes=attributes + [requireInstance], config=config),
+      useRate,
+    );
+    'info(%s, %s)' % [metricExpr, formatInfoMatchers(optionalOwnerMatchers)];
+
+// Applies a single workload branch's owner matchers either directly on the
+// metric selector ('off') or inside info()'s dataLabelSelectors ('targetInfo').
+// Keeps `attributes + ownerAttributes` order in 'off' mode for byte-for-byte
+// selector invariance.
+local filterMetric(metric, values, ownerAttributes, attributes=[], useRate=false, config) =
+  assert std.length(ownerAttributes) > 0 : 'ownerAttributes must contain at least one label matcher';
+  if infoMode(config) == 'off' then
+    maybeRate(selectors.selector(metric, values, attributes=attributes + ownerAttributes, config=config), useRate)
+  else
+    assert assertNoOwnerCustomAttributes(metric, config);
+    local metricExpr = maybeRate(
+      selectors.selector(metric, values, attributes=attributes + [requireInstance], config=config),
+      useRate,
+    );
+    'info(%s, %s)' % [metricExpr, formatInfoMatchers(ownerAttributes)];
 
 local reservedGroupingLabels = ['workload', 'workload_type'];
 
@@ -171,6 +234,9 @@ local filterByWorkload(buildExpr, config) =
 
 {
   ownerLabels:: ownerLabels,
+  infoMode:: infoMode,
+  enrichWithOwners:: enrichWithOwners,
+  filterMetric:: filterMetric,
   kinds:: kinds,
   typeGuard:: typeGuard,
   allowedTypes:: allowedTypes,
@@ -186,7 +252,7 @@ local filterByWorkload(buildExpr, config) =
       expr: labelWorkload(
         promql.max({
           by: activePods.podMaxBy + ownerLabels,
-          expr: selectors.selector('k8s_pod_phase', values, config=config),
+          expr: enrichWithOwners('k8s_pod_phase', values, config=config),
         }),
         config,
         filterType=true,

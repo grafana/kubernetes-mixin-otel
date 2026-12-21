@@ -2,7 +2,6 @@
 local activePods = import '../../../lib/active_pods.libsonnet';
 local grouping = import '../../../lib/grouping.libsonnet';
 local podStatus = import '../../../lib/pod_status.libsonnet';
-local selectors = import '../../../lib/selectors.libsonnet';
 local workloads = import '../../../lib/workloads.libsonnet';
 local commonQueries = import './common.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
@@ -35,7 +34,7 @@ local byNamespace = ['k8s_cluster_name', 'k8s_namespace_name'];
   workloadsByNamespace(config)::
     local dedupedPhase = promql.max({
       by: grouping.maybeWithGrouping(activePods.podMaxBy + workloads.ownerLabels + ['k8s_pod_uid'], config),
-      expr: selectors.selector('k8s_pod_phase', values, config=config),
+      expr: workloads.enrichWithOwners('k8s_pod_phase', values, config=config),
     });
     local activePhase = promql.lte({
       left: promql.gte({ left: dedupedPhase, right: podStatus.phase.pending }),

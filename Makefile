@@ -27,7 +27,7 @@ endif
 DASHBOARD_LINTER_TARBALL := dashboard-linter_$(GRAFANA_DASHBOARD_LINTER_VERSION)_$(HOST_OS)_$(HOST_ARCH).tar.gz
 DASHBOARD_LINTER_BASE_URL := https://github.com/grafana/dashboard-linter/releases/download/v$(GRAFANA_DASHBOARD_LINTER_VERSION)
 
-PROMETHEUS_VERSION ?= 3.14.0
+PROMETHEUS_VERSION ?= 3.17.0
 PROMTOOL_BIN=$(BIN_DIR)/promtool-$(PROMETHEUS_VERSION)
 PROMETHEUS_TARBALL := prometheus-$(PROMETHEUS_VERSION).$(HOST_OS)-$(HOST_ARCH).tar.gz
 PROMETHEUS_BASE_URL := https://github.com/prometheus/prometheus/releases/download/v$(PROMETHEUS_VERSION)
@@ -232,7 +232,7 @@ dashboards-lint: $(GRAFANA_DASHBOARD_LINTER_BIN) $(OUT_DIR)/.lint
 	@find $(OUT_DIR) -name '*.json' -print0 | xargs -n 1 -0 $(GRAFANA_DASHBOARD_LINTER_BIN) lint --strict
 
 .PHONY: test
-test: test-jsonnet test-jsonnet-errors test-alerts test-workload-queries
+test: test-jsonnet test-jsonnet-errors test-alerts test-workload-queries test-workload-info
 
 JSONNET_TESTS = $(wildcard tests/jsonnet/*_test.libsonnet)
 
@@ -276,3 +276,12 @@ test-workload-queries: $(JSONNET_BIN) $(JSONNET_VENDOR) $(PROMTOOL_BIN)
 	@mkdir -p tmp
 	@$(JSONNET_BIN) -J vendor -S tests/promtool/workloads/render_workload_queries_test.jsonnet > tmp/workloads-test.yaml
 	@$(PROMTOOL_BIN) test rules tmp/workloads-test.yaml
+
+.PHONY: test-workload-info
+test-workload-info: $(JSONNET_BIN) $(JSONNET_VENDOR) $(PROMTOOL_BIN)
+	@mkdir -p tmp/workload-info
+	@$(JSONNET_BIN) -J vendor -S -m tmp/workload-info tests/promtool/workloads/render_workload_info_queries_test.jsonnet > /dev/null
+	@echo "Checking workload dashboard queries (workloadInfoMode: 'targetInfo')..."
+	@$(PROMTOOL_BIN) check rules --enable-feature=promql-experimental-functions tmp/workload-info/workload_queries.yaml
+	@echo "Running workload PromQL unit tests (workloadInfoMode: 'targetInfo')..."
+	@$(PROMTOOL_BIN) test rules --enable-feature=promql-experimental-functions tmp/workload-info/workload-info-test.yaml
