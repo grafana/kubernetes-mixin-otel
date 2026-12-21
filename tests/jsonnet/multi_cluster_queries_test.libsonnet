@@ -61,7 +61,7 @@ local configWithGrouping = config {
       ]
       for name in std.objectFields(expected)
       if !std.member(multiCluster[name](config), expected[name][0] + '{}')
-         || !std.member(multiCluster[name](config), 'k8s_pod_phase{}')
+         || !std.member(multiCluster[name](config), 'max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_pod_uid) (k8s_pod_phase)')
          || !std.member(multiCluster[name](config), ' and sum by (k8s_cluster_name) (max by (k8s_cluster_name, k8s_node_name) (' + expected[name][1] + '{}))')
          || !std.member(multiCluster[name](config), ' / sum(max by (k8s_cluster_name, k8s_node_name) (' + expected[name][1] + '{}))')
          || std.length(std.findSubstr(' / ', multiCluster[name](config))) != 1
@@ -112,7 +112,7 @@ local configWithGrouping = config {
       + [
         '%s must filter request/limit arms to active pods.\nGot:\n%s' % [name, multiCluster[name](config)]
         for name in activeArms
-        if !std.member(multiCluster[name](config), 'k8s_pod_phase{}')
+        if !std.member(multiCluster[name](config), 'max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_pod_uid) (k8s_pod_phase)')
            || !std.member(multiCluster[name](config), ' group_left() ')
       ]
       + [
@@ -133,21 +133,21 @@ local configWithGrouping = config {
   testCustomAttributesReachEverySelector:
     local expectedCounts = {
       cpuUtilisation: 2,
-      cpuRequestsCommitment: 5,
-      cpuLimitsCommitment: 5,
+      cpuRequestsCommitment: 4,
+      cpuLimitsCommitment: 4,
       memoryUtilisation: 4,
-      memoryRequestsCommitment: 5,
-      memoryLimitsCommitment: 5,
+      memoryRequestsCommitment: 4,
+      memoryLimitsCommitment: 4,
       cpuUsageByCluster: 1,
-      cpuRequestsByCluster: 3,
-      cpuUsageVsRequests: 4,
-      cpuLimitsByCluster: 3,
-      cpuUsageVsLimits: 4,
+      cpuRequestsByCluster: 2,
+      cpuUsageVsRequests: 3,
+      cpuLimitsByCluster: 2,
+      cpuUsageVsLimits: 3,
       memoryUsageByCluster: 1,
-      memoryRequestsByCluster: 3,
-      memoryUsageVsRequests: 4,
-      memoryLimitsByCluster: 3,
-      memoryUsageVsLimits: 4,
+      memoryRequestsByCluster: 2,
+      memoryUsageVsRequests: 3,
+      memoryLimitsByCluster: 2,
+      memoryUsageVsLimits: 3,
     };
     local failures = [
       '%s expected %d env="prod" matchers, got %d:\n%s' % [

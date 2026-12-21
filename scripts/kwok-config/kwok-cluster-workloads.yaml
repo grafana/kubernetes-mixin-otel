@@ -1,5 +1,6 @@
-# Cluster workloads for exact parity with dev series counts:
-# 6 deployments (replicas=1), 2 daemonsets, 2 jobs → 10 pods, 11 containers.
+# Cluster workloads covering all six OTel k8sattributes workload kinds:
+# 6 deployments (replicas=1), 2 daemonsets, 2 jobs, 1 statefulset, 1 standalone
+# replicaset, 1 cronjob → 12 pods initially (13 once the cronjob triggers), 14 containers.
 # Resources: 1 cpu limit, 3 cpu request, 2 memory limit, 3 memory request (match dev).
 ---
 apiVersion: apps/v1
@@ -204,3 +205,66 @@ spec:
         - name: main
           image: busybox:latest
           command: ["true"]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kwok-mixin-statefulset-1
+  namespace: default
+spec:
+  serviceName: kwok-mixin-statefulset-1
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kwok-mixin-statefulset-1
+  template:
+    metadata:
+      labels:
+        app: kwok-mixin-statefulset-1
+    spec:
+      containers:
+        - name: main
+          image: busybox:latest
+          command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: kwok-mixin-replicaset-1
+  namespace: default
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kwok-mixin-replicaset-1
+  template:
+    metadata:
+      labels:
+        app: kwok-mixin-replicaset-1
+    spec:
+      containers:
+        - name: main
+          image: busybox:latest
+          command: ["sleep", "infinity"]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kwok-mixin-cronjob-1
+  namespace: default
+spec:
+  schedule: "*/5 * * * *"
+  # KWOK lacks a pod-completed Stage, so Forbid prevents unbounded Running Job
+  # pods from accumulating on every schedule tick.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: main
+              image: busybox:latest
+              command: ["true"]
