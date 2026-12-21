@@ -88,7 +88,9 @@ custom+: {
 
 The attribute has to exist as a Prometheus label on the metrics. If you ingest through Prometheus's OTLP endpoint, a resource attribute does not become a label — it lands in `target_info`. Either promote it with [`otlp.promote_resource_attributes`](https://prometheus.io/docs/guides/opentelemetry/#promoting-resource-attributes), or copy it onto datapoints in your collector. Grouping by a label that does not exist yields one unlabelled series per panel, and no error.
 
-Single-value stat panels are unaffected: they aggregate without a `by` clause, and grouping is not applied to them.
+Single-value stat panels are unaffected: they aggregate without a `by` clause, and grouping is not applied to them. The synthetic `workload` and `workload_type` labels are reserved by the workload dashboards and cannot be added to `custom.groupingAttributes`.
+
+`usePascalCaseForWorkloadTypeLabelValues` (default `false`) — inherited from upstream `kubernetes-mixin`; set to `true` to emit PascalCase `workload_type` values (`Deployment`, `ReplicaSet`, `StatefulSet`, `DaemonSet`, `CronJob`, `Job`) instead of lowercase on the workload dashboards. Workload attribution relies on the six `k8s.<kind>.name` resource attributes promoted or copied onto metrics from both collectors (and opt-in `k8s.resource_quota.hard_limit` plus `k8s.resourcequota.name` for namespace quota reference lines); see [docs/otel-mapping.md](docs/otel-mapping.md).
 
 `resourceQuotaAlmostFullPercent` (default `90`) — the fill level at which `K8sResourceQuotaAlmostFull` fires. Lower it for large namespaces where 90% still leaves meaningful headroom, or raise it for small ones where routine churn crosses 90% constantly:
 

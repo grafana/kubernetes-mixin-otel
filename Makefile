@@ -104,7 +104,7 @@ kwok-beyla-rm:
 	@docker stop kwok-beyla --timeout 3 2>/dev/null || true
 	@docker rm -f kwok-beyla 2>/dev/null || true
 
-# Default scale: parity with dev (1 node, 10 pods, 11 containers from cluster-workloads only). Override for larger: make kwok NODE_COUNT=50 POD_COUNT=200
+# Default scale: 1 node, 12–13 pods (14 containers) from cluster-workloads covering all 6 workload kinds. Override for larger: make kwok NODE_COUNT=50 POD_COUNT=200
 NODE_COUNT ?= 1
 CLUSTER_NAME ?= queries-testing
 KWOK_DEFAULT_NAMESPACE_PODS ?= 2
@@ -232,7 +232,7 @@ dashboards-lint: $(GRAFANA_DASHBOARD_LINTER_BIN) $(OUT_DIR)/.lint
 	@find $(OUT_DIR) -name '*.json' -print0 | xargs -n 1 -0 $(GRAFANA_DASHBOARD_LINTER_BIN) lint --strict
 
 .PHONY: test
-test: test-jsonnet test-jsonnet-errors test-alerts
+test: test-jsonnet test-jsonnet-errors test-alerts test-workload-queries
 
 JSONNET_TESTS = $(wildcard tests/jsonnet/*_test.libsonnet)
 
@@ -269,3 +269,10 @@ test-alerts: $(PROMTOOL_BIN) $(RULES_OUT_DIR)/prometheus_alerts.yaml
 	@$(PROMTOOL_BIN) check rules $(RULES_OUT_DIR)/prometheus_alerts.yaml
 	@echo "Running alert unit tests..."
 	@for t in tests/promtool/*-test.yaml; do $(PROMTOOL_BIN) test rules $$t || exit 1; done
+
+.PHONY: test-workload-queries
+test-workload-queries: $(JSONNET_BIN) $(JSONNET_VENDOR) $(PROMTOOL_BIN)
+	@echo "Running workload PromQL unit tests..."
+	@mkdir -p tmp
+	@$(JSONNET_BIN) -J vendor -S tests/promtool/workloads/render_workload_queries_test.jsonnet > tmp/workloads-test.yaml
+	@$(PROMTOOL_BIN) test rules tmp/workloads-test.yaml
