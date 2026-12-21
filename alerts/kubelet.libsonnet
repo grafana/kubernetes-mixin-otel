@@ -1,4 +1,5 @@
 // alerts path must match the path in the kubernetes-mixin template
+local activePods = import '../lib/active_pods.libsonnet';
 local podStatus = import '../lib/pod_status.libsonnet';
 local selectors = import '../lib/selectors.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
@@ -105,10 +106,7 @@ local promql = tsqtsq.promql;
               left: promql.div({
                 left: promql.count({
                   by: ['k8s_cluster_name', 'k8s_node_name'],
-                  expr: promql.max({
-                    by: ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name', 'k8s_node_name'],
-                    expr: promql.lte({ left: selectors.withCustomAttributes('k8s_pod_phase', $._config), right: podStatus.phase.running }),
-                  }),
+                  expr: activePods.activeBy(activePods.podMaxBy + ['k8s_node_name'], {}, $._config),
                 }),
                 // ignore nodes with a pod capacity of 1, like AWS Fargate nodes that only exist while their pod runs
                 right: promql.gt({

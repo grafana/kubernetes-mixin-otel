@@ -84,8 +84,8 @@ local configWithGrouping = config {
       cpuCapacity: 1,
       cpuAllocatable: 1,
       cpuUsageByPod: 1,
-      cpuRequestsByPod: 3,
-      cpuUsageVsRequests: 4,
+      cpuRequestsByPod: 2,
+      cpuUsageVsRequests: 3,
     };
     local failures = [
       '%s expected %d env="prod" matchers, got %d:\n%s' % [

@@ -182,6 +182,47 @@ tests:
               runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8snodetoomanypods'
 
   - interval: 1m
+    name: K8sNodeTooManyPods dedups pod phases per UID before filtering so stale Running loses to Succeeded, recreated pods stay counted, and overlapping Running UIDs count once
+    input_series:
+      # node-stale: 1 active pod + 1 finished pod (old collector stale Running=2 vs new collector Succeeded=3) -> 1/2 = 50%, must not fire
+      - series: 'k8s_node_allocatable_pods{k8s_cluster_name="c1",k8s_node_name="node-stale"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="live",k8s_node_name="node-stale"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="old",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="done",k8s_node_name="node-stale"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="new",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="done",k8s_node_name="node-stale"}'
+        values: '3x19'
+      # node-recreated: 1 active pod + db-0 with old UID Failed=4 and new UID Running=2 on same node -> 2/2 = 100%, must fire
+      - series: 'k8s_node_allocatable_pods{k8s_cluster_name="c1",k8s_node_name="node-recreated"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="live",k8s_node_name="node-recreated"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="db-0",k8s_pod_uid="db-old",k8s_node_name="node-recreated"}'
+        values: '4x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="db-0",k8s_pod_uid="db-new",k8s_node_name="node-recreated"}'
+        values: '2x19'
+      # node-overlap: cache-0 with two Running UIDs collapses to 1/2 = 50%, must not fire
+      - series: 'k8s_node_allocatable_pods{k8s_cluster_name="c1",k8s_node_name="node-overlap"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="old",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="cache-0",k8s_pod_uid="cache-old",k8s_node_name="node-overlap"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="new",k8s_cluster_name="c1",k8s_namespace_name="default",k8s_pod_name="cache-0",k8s_pod_uid="cache-new",k8s_node_name="node-overlap"}'
+        values: '2x19'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: K8sNodeTooManyPods
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              k8s_cluster_name: c1
+              k8s_node_name: node-recreated
+            exp_annotations:
+              summary: 'Node is close to its pod limit.'
+              description: 'Node node-recreated is running 100% of its pod limit.'
+              runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8snodetoomanypods'
+
+  - interval: 1m
     name: a newly evicted pod fires, an already evicted pod does not, and the alert clears after 15 minutes
     input_series:
       - series: 'k8s_pod_status_reason{k8s_cluster_name="alloy-otel-engine",k8s_namespace_name="default",k8s_pod_name="old",k8s_node_name="node-1"}'

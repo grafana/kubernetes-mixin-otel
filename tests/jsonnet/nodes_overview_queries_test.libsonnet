@@ -16,8 +16,8 @@ local configWithGrouping = config {
     local pods = nodesOverview.podCount(config);
     assert nodes == 'count(max by (k8s_cluster_name, k8s_node_name) (k8s_node_condition_ready{k8s_cluster_name=~"${cluster:pipe}"}))' :
            'nodeCount must dedup k8s_node_condition_ready per node before counting.\nGot:\n%s' % nodes;
-    assert pods == 'count((max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name) (k8s_pod_phase{k8s_cluster_name=~"${cluster:pipe}"}) == 2))' :
-           'podCount must dedup k8s_pod_phase per pod before filtering to Running (phase 2).\nGot:\n%s' % pods;
+    assert pods == 'count(group by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name) ((max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_pod_uid) (k8s_pod_phase{k8s_cluster_name=~"${cluster:pipe}"}) == 2)))' :
+           'podCount must dedup k8s_pod_phase per pod UID before filtering to Running (phase 2) and collapse reused pod names via group by.\nGot:\n%s' % pods;
     'PASS: nodeCount and podCount deduplicate per entity',
 
   testClusterTotalsDeduplicateAndFilterActiveRequests:
@@ -54,7 +54,7 @@ local configWithGrouping = config {
     local expectedCounts = {
       nodeCount: 1,
       podCount: 1,
-      cpuRequests: 3,
+      cpuRequests: 2,
       cpuUtilizationPerNode: 2,
       memoryUtilizationPerNode: 2,
     };

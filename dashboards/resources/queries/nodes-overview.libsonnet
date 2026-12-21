@@ -46,18 +46,25 @@ local utilizationPerNode(usageMetric, allocatableMetric, useRate=false, config) 
       }),
     }),
 
-  // Filter phase after max-by dedup: pod phases advance monotonically
-  // (Pending=1 < Running=2 < Succeeded=3 < Failed=4 < Unknown=5), so checking
-  // `== 2` outside prevents a stale Running series from a replaced collector
-  // from overcounting a finished pod until lookback expires.
+  // Deduplicate collector replicas per pod UID before checking `== 2`: pod
+  // phases advance monotonically within an incarnation (Pending=1 < Running=2
+  // < Succeeded=3 < Failed=4 < Unknown=5), so a stale Running series loses to
+  // Succeeded/Failed without letting an old incarnation's Failed sample hide a
+  // recreated pod of the same name when k8s_pod_uid is present. Collapse reused
+  // pod names before counting so two simultaneously Running UIDs do not double-
+  // count a pod. When k8s_pod_uid is absent, grouping on it is a no-op.
   podCount(config)::
+    local perUidPhase = promql.max({
+      by: activePods.podMaxBy + ['k8s_pod_uid'],
+      expr: selectors.selector('k8s_pod_phase', values, config=config),
+    });
     promql.count({
-      expr: promql.eq({
-        left: promql.max({
-          by: activePods.podMaxBy,
-          expr: selectors.selector('k8s_pod_phase', values, config=config),
+      expr: promql.group({
+        by: activePods.podMaxBy,
+        expr: promql.eq({
+          left: perUidPhase,
+          right: podStatus.phase.running,
         }),
-        right: podStatus.phase.running,
       }),
     }),
 

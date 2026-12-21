@@ -13,23 +13,26 @@ local groupingConfig = { custom: { groupingAttributes: ['env'] } };
       {},
       config={ custom: { attributes: [{ label: 'env', operator: '=', value: 'prod' }] } }
     );
-    assert std.length(std.findSubstr('env="prod"', result)) == 4 :
-           'customAttributes not applied to numerator, denominator, and both active-phase join comparisons.\nGot:\n%s' % result;
+    assert std.length(std.findSubstr('env="prod"', result)) == 3 :
+           'customAttributes not applied to numerator, denominator, and the active-phase join selector.\nGot:\n%s' % result;
     'PASS: customAttributes applied to numerator, denominator, and the active-phase join',
 
   testGroupingAttributesNotAddedToActivePodJoin:
     local joinClause = ' * on (k8s_cluster_name, k8s_namespace_name, k8s_pod_name) group_left() ';
-    local phaseDedup = 'clamp_max(max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name) (';
+    local phaseCollapse = 'group by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name) (';
+    local phaseDedup = 'max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_pod_uid) (';
     local failures = [
       'got:\n%s' % result
       for result in [
         common.metricSumActiveOnly('metricA', values, {}, by=['k8s_namespace_name'], config=groupingConfig),
         common.ratioSumActiveOnlyPodLevel('metricA', 'metricB', values, {}, by=['k8s_pod_name'], config=groupingConfig),
       ]
-      if std.length(std.findSubstr(joinClause, result)) != 1 || std.length(std.findSubstr(phaseDedup, result)) != 1
+      if std.length(std.findSubstr(joinClause, result)) != 1
+         || std.length(std.findSubstr(phaseCollapse, result)) != 1
+         || std.length(std.findSubstr(phaseDedup, result)) != 1
     ];
     assert failures == [] :
-           'groupingAttributes must stay out of the active-pod join and the phase dedup: the on list of activeOnly and the max by of phaseActive have to stay in lockstep or the join breaks outright, and pod identity already determines the grouping attribute, so widening a 1:1 join buys nothing.\n%s' % std.join('\n\n', failures);
+           'groupingAttributes must stay out of the active-pod join and the phase dedup: the on list of activeOnly and the group/max by of phaseActive have to stay in lockstep or the join breaks outright, and pod identity already determines the grouping attribute, so widening a 1:1 join buys nothing.\n%s' % std.join('\n\n', failures);
     'PASS: groupingAttributes stay out of the active-pod join and phase dedup',
 
   testDashboardsEvaluateWithGroupingAttributes:

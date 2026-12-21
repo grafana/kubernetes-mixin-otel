@@ -439,6 +439,73 @@ tests:
               description: 'Cluster overcommitted has overcommitted CPU resource requests for Pods by 1.00 CPU cores beyond the capacity left if its largest node fails.'
               runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8scpuovercommit'
 
+  # activeOnly phase dedup: stale Running from a replaced collector loses to Succeeded; recreated pod with old Failed UID stays counted; overlapping Running UIDs collapse to one match without doubling requests
+  - interval: 1m
+    input_series:
+      # stale-collector: 2x4-core nodes (4 cores after largest fails); base=3 + finished pod with stale Running=2 and Succeeded=3 -> 3 <= 4, must not fire
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="stale-collector",k8s_node_name="n1"}'
+        values: '4x19'
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="stale-collector",k8s_node_name="n2"}'
+        values: '4x19'
+      - series: 'k8s_container_cpu_request{k8s_cluster_name="stale-collector",k8s_namespace_name="team-p",k8s_pod_name="base",k8s_container_name="app"}'
+        values: '3x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="stale-collector",k8s_namespace_name="team-p",k8s_pod_name="base"}'
+        values: '2x19'
+      - series: 'k8s_container_cpu_request{k8s_cluster_name="stale-collector",k8s_namespace_name="team-p",k8s_pod_name="done",k8s_container_name="app"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="old",k8s_cluster_name="stale-collector",k8s_namespace_name="team-p",k8s_pod_name="done"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="new",k8s_cluster_name="stale-collector",k8s_namespace_name="team-p",k8s_pod_name="done"}'
+        values: '3x19'
+      # recreated-pod: old UID Failed=4 must not hide new UID Running=2 -> base(3) + db-0(2) = 5 > 4, fires at 1.00 CPU cores
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="recreated-pod",k8s_node_name="n1"}'
+        values: '4x19'
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="recreated-pod",k8s_node_name="n2"}'
+        values: '4x19'
+      - series: 'k8s_container_cpu_request{k8s_cluster_name="recreated-pod",k8s_namespace_name="team-p",k8s_pod_name="base",k8s_container_name="app"}'
+        values: '3x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="recreated-pod",k8s_namespace_name="team-p",k8s_pod_name="base"}'
+        values: '2x19'
+      - series: 'k8s_container_cpu_request{k8s_cluster_name="recreated-pod",k8s_namespace_name="team-p",k8s_pod_name="db-0",k8s_container_name="app"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="recreated-pod",k8s_namespace_name="team-p",k8s_pod_name="db-0",k8s_pod_uid="db-old"}'
+        values: '4x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="recreated-pod",k8s_namespace_name="team-p",k8s_pod_name="db-0",k8s_pod_uid="db-new"}'
+        values: '2x19'
+      # overlapping-uids: two Running UIDs for cache-0 collapse via group by so group_left succeeds and counts 3 cores once -> base(2) + cache-0(3) = 5 > 4, fires at 1.00 CPU cores (not 4.00)
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="overlapping-uids",k8s_node_name="n1"}'
+        values: '4x19'
+      - series: 'k8s_node_allocatable_cpu{k8s_cluster_name="overlapping-uids",k8s_node_name="n2"}'
+        values: '4x19'
+      - series: 'k8s_container_cpu_request{k8s_cluster_name="overlapping-uids",k8s_namespace_name="team-p",k8s_pod_name="base",k8s_container_name="app"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="a",k8s_cluster_name="overlapping-uids",k8s_namespace_name="team-p",k8s_pod_name="base"}'
+        values: '2x19'
+      - series: 'k8s_container_cpu_request{k8s_cluster_name="overlapping-uids",k8s_namespace_name="team-p",k8s_pod_name="cache-0",k8s_container_name="app"}'
+        values: '3x19'
+      - series: 'k8s_pod_phase{collector="old",k8s_cluster_name="overlapping-uids",k8s_namespace_name="team-p",k8s_pod_name="cache-0",k8s_pod_uid="cache-old"}'
+        values: '2x19'
+      - series: 'k8s_pod_phase{collector="new",k8s_cluster_name="overlapping-uids",k8s_namespace_name="team-p",k8s_pod_name="cache-0",k8s_pod_uid="cache-new"}'
+        values: '2x19'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: K8sCPUOvercommit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              k8s_cluster_name: recreated-pod
+            exp_annotations:
+              summary: 'Cluster has overcommitted CPU resource requests.'
+              description: 'Cluster recreated-pod has overcommitted CPU resource requests for Pods by 1.00 CPU cores beyond the capacity left if its largest node fails.'
+              runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8scpuovercommit'
+          - exp_labels:
+              severity: warning
+              k8s_cluster_name: overlapping-uids
+            exp_annotations:
+              summary: 'Cluster has overcommitted CPU resource requests.'
+              description: 'Cluster overlapping-uids has overcommitted CPU resource requests for Pods by 1.00 CPU cores beyond the capacity left if its largest node fails.'
+              runbook_url: 'https://github.com/grafana/kubernetes-mixin-otel/blob/main/runbook.md#alert-name-k8scpuovercommit'
+
   - interval: 1m
     input_series:
       - series: 'k8s_node_allocatable_memory_bytes{k8s_cluster_name="overcommitted",k8s_node_name="n1"}'
