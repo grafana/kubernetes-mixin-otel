@@ -41,6 +41,22 @@
       allowedVersions: "<=2.2.6",
     },
     {
+      // k8s.io/kube-openapi is an indirect dependency of k8s.io/apimachinery
+      // whose schema types (structured-merge-diff major version) must stay
+      // aligned with the k8s.io/* release rather than bumping independently.
+      matchManagers: ["gomod"],
+      matchPackageNames: ["k8s.io/kube-openapi"],
+      enabled: false,
+    },
+    {
+      // Indirect Go module major bumps change the import path (vN -> vN+1),
+      // which cannot compile without a direct dependency migrating first.
+      matchManagers: ["gomod"],
+      matchDepTypes: ["indirect"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    {
       matchManagers: ["jsonnet-bundler"],
       groupName: "jsonnet",
     },

@@ -21,11 +21,33 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: scripts/go.mod
-          cache-dependency-path: scripts/go.sum
+          go-version-file: scripts/kwok-stats-proxy/go.mod
+          cache-dependency-path: |
+            scripts/go.sum
+            scripts/kwok-stats-proxy/go.sum
+            scripts/kwok-hostmetrics-faker/go.sum
 
       - name: Run tests
         run: make test
 
       - name: Lint mixin with mixtool
         run: make mixtool-lint
+
+      - name: Verify KWOK Go helpers
+        run: |
+          for dir in scripts/kwok-stats-proxy scripts/kwok-hostmetrics-faker; do
+            (cd "$dir" && go mod download && go mod verify && go vet ./... && go test ./... && CGO_ENABLED=0 go build -o /dev/null .)
+          done
+
+      - name: Validate KWOK OTel Collector configs
+        run: |
+          OTELCOL_IMAGE="$(sed -n 's/^OTELCOL_IMAGE="\([^"]*\)"$/\1/p' scripts/run-kwok-env.sh)"
+          test -n "$OTELCOL_IMAGE" && [[ "$OTELCOL_IMAGE" != *$'\n'* ]]
+          for cfg in scripts/kwok-config/kwok-otel-collector.yaml scripts/kwok-config/kwok-hostmetrics-replicator.yaml; do
+            docker run --rm \
+              -e CLUSTER_NAME=ci \
+              -e K8S_NODE_NAME=ci-node \
+              -e STATS_PROXY_ENDPOINT=http://localhost:10250 \
+              -v "$PWD/$cfg:/etc/otelcol/config.yaml:ro" \
+              "$OTELCOL_IMAGE" validate --config /etc/otelcol/config.yaml
+          done
