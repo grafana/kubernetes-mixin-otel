@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # renovate: datasource=docker depName=grafana/beyla
-BEYLA_IMAGE="grafana/beyla:3.46.0@sha256:66a335794f611700e3a33ac93556c010c5b27207208f333a769c641c711fc978"
+BEYLA_IMAGE="grafana/beyla:3.47.0@sha256:341384d58e68f80bf783180ac1e80a36fbb4ad4c9581475892fd7e844e9445f2"
 
 # Stop gracefully first, then force remove (avoids zombie with --pid=host)
 if docker ps -a --format '{{.Names}}' | grep -q '^kwok-beyla$'; then

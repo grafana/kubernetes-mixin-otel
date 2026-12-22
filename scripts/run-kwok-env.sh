@@ -11,7 +11,7 @@ KUBECONFIG_TEMPLATE="${SCRIPT_DIR}/kwok-config/otel-kwokconfig.yaml"
 KUBECONFIG_OUT="/tmp/kwok-kubeconfig"
 
 # renovate: datasource=docker depName=grafana/otel-lgtm
-LGTM_IMAGE="grafana/otel-lgtm:0.43.0@sha256:670dc3d8abeb63c9f0192cd1d27bd972c6599d743281e46b20c8d3420094a590"
+LGTM_IMAGE="grafana/otel-lgtm:0.44.0@sha256:f42c6a2b05fd88f35e5bb8c303261f8ba14703d7595816e2364bdcba3e4bbd40"
 # renovate: datasource=docker depName=otel/opentelemetry-collector-contrib
 OTELCOL_IMAGE="otel/opentelemetry-collector-contrib:0.167.0@sha256:ffa2acd9e578d171f1e75d3df79bf599e9224f6fc23ef5e76f4e7a81aa891c20"
 
