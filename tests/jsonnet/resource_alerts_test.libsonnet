@@ -161,10 +161,10 @@ local podFitAlerts = [
       for aggregations in [std.length(std.findSubstr(' by (', result))]
       for grouped in [std.length(std.findSubstr(', env)', result))]
       for joinGrouped in [std.member(result, 'on (k8s_cluster_name, k8s_namespace_name, env)')]
-      if !joinGrouped || grouped != aggregations
+      if !joinGrouped || grouped != aggregations - 1
     ];
     assert failures == [] :
-           'custom.groupingAttributes must reach every aggregation and the on() clause of the pod-fit join; reaching only one side makes the join match nothing. The counts balance because exactly one aggregation legitimately omits it (phaseActive dedups at bare pod identity) while the on() clause carries it, so a drop on either side unbalances them.\n%s' % std.join('\n\n', failures);
+           'custom.groupingAttributes must reach every aggregation and the on() clause of the pod-fit join; reaching only one side makes the join match nothing. phaseActive legitimately omits it on two aggregations (per-UID max and pod-level group) while the on() clause carries one, so grouped must equal aggregations - 1.\n%s' % std.join('\n\n', failures);
     'PASS: custom.groupingAttributes reach every aggregation and the pod-fit join',
 
   testPodFitAlertsAbsentWhenNoResourcesConfigured:

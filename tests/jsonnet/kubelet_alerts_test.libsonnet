@@ -52,4 +52,15 @@ local conditionAlerts = [
     local expr = exprFor('K8sNodeEviction', { nodeEvictionRateThreshold: 0.01 });
     assert std.endsWith(expr, ' > 9)') : 'expected a 0.01/s threshold to compare against 9 evictions per 15m, got:\n%s' % expr;
     'PASS: nodeEvictionRateThreshold is scaled to a 15 minute count',
+
+  testNodeTooManyPodsDeduplicatesPerUidAndAppliesCustomAttributes:
+    local expr = exprFor('K8sNodeTooManyPods', {});
+    local expectedActive = 'group by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_node_name) (((max by (k8s_cluster_name, k8s_namespace_name, k8s_pod_name, k8s_node_name, k8s_pod_uid) (k8s_pod_phase) >= 1) <= 2))';
+    assert std.member(expr, expectedActive) :
+           'K8sNodeTooManyPods must dedup k8s_pod_phase per pod UID before filtering [1, 2] and collapse reused pod names via group by.\nGot:\n%s' % expr;
+    local customExpr = exprFor('K8sNodeTooManyPods', { custom+: { attributes: [{ label: 'env', operator: '=', value: 'prod' }] } });
+    assert std.member(customExpr, 'k8s_pod_phase{env="prod"}')
+           && std.member(customExpr, 'k8s_node_allocatable_pods{env="prod"}') :
+           'custom.attributes must reach both k8s_pod_phase and k8s_node_allocatable_pods on K8sNodeTooManyPods.\nGot:\n%s' % customExpr;
+    'PASS: K8sNodeTooManyPods deduplicates per UID before phase filtering and applies custom.attributes',
 }
