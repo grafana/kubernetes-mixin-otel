@@ -129,7 +129,7 @@ Traces appear in **Grafana Tempo** (Explore → Tempo).
 │   │  (simulated K8s API)  │       │                                               │ │
 │   │                       │       │   ┌─────────────────────────────────────────┐ │ │
 │   │  - 1 node (default)   │◀──────┼───│ stats-proxy                             │ │ │
-│   │  - 10 pods (parity)   │       │   │ (simulates kubelet /stats/summary)      │ │ │
+│   │  - 12–13 pods         │       │   │ (simulates kubelet /stats/summary)      │ │ │
 │   │  - No real containers │       │   └─────────────────────────────────────────┘ │ │
 │   │                       │       │                       ▲                       │ │
 │   └───────────▲───────────┘       │                       │ scrapes               │ │
