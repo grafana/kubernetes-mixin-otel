@@ -1,5 +1,6 @@
 // alerts path must match the path in the kubernetes-mixin template
 local activePods = import '../lib/active_pods.libsonnet';
+local info = import '../lib/info.libsonnet';
 local podStatus = import '../lib/pod_status.libsonnet';
 local selectors = import '../lib/selectors.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
@@ -81,7 +82,12 @@ local promql = tsqtsq.promql;
                 expr: promql.unless({
                   left: promql.max({
                     by: ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name', 'k8s_node_name'],
-                    expr: promql.eq({ left: selectors.withCustomAttributes('k8s_pod_status_reason', $._config), right: podStatus.reason.evicted }),
+                    expr: info.enrichWithNode(
+                      'k8s_pod_status_reason',
+                      transform=function(s) promql.eq({ left: s, right: podStatus.reason.evicted }),
+                      keepUnmatched=true,
+                      config=$._config,
+                    ),
                   }),
                   right: promql.max({
                     by: ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name'],
@@ -96,7 +102,15 @@ local promql = tsqtsq.promql;
               severity: 'info',
             },
             annotations: {
-              description: 'Node {{ $labels.k8s_node_name }} has evicted {{ $value }} pod(s) in the last %d minutes.' % evictionWindowMinutes,
+              // Under nodeInfoMode: 'targetInfo', multi-container and unmatched pods
+              // pass through without k8s_node_name; guard the template only in that
+              // mode so the default render stays byte-for-byte unchanged.
+              description:
+                (if info.mode($._config) == 'targetInfo' then
+                   '{{ if $labels.k8s_node_name }}Node {{ $labels.k8s_node_name }} has evicted {{ $value }} pod(s){{ else }}{{ $value }} pod(s) with unattributed node were evicted{{ end }}'
+                 else
+                   'Node {{ $labels.k8s_node_name }} has evicted {{ $value }} pod(s)')
+                + ' in the last %d minutes.' % evictionWindowMinutes,
               summary: 'Node is evicting pods.',
             },
           },
