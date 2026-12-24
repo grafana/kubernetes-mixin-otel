@@ -27,11 +27,9 @@ local quotaMaxBy = ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_resourcequota
 local byNamespace = ['k8s_cluster_name', 'k8s_namespace_name'];
 
 local podUsage(metric, useRate, config) =
-  local raw = selectors.selector(metric, values, config=config);
-  local expr = if useRate then promql.rate({ expr: raw }) else raw;
   local deduped = promql.max({
     by: grouping.maybeWithGrouping(podMaxByWithOwners, config),
-    expr: expr,
+    expr: workloads.enrichWithOwners(metric, values, useRate=useRate, config=config),
   });
   promql.sum({
     by: grouping.maybeWithGrouping(byWorkload, config),
@@ -39,11 +37,13 @@ local podUsage(metric, useRate, config) =
   });
 
 // Deduplicate per container, sum containers per pod, apply activeOnly once on
-// the pod-keyed series, then label and sum by workload.
+// the pod-keyed series, then label and sum by workload. activeOnly stays
+// unguarded on k8s_pod_phase so container-level requests/limits on
+// multi-container pods keep working under workloadInfoMode: 'targetInfo'.
 local containerActiveSum(metric, config) =
   local deduped = promql.max({
     by: grouping.maybeWithGrouping(containerMaxByWithOwners, config),
-    expr: selectors.selector(metric, values, config=config),
+    expr: workloads.enrichWithOwners(metric, values, config=config),
   });
   local perPod = promql.sum({
     by: grouping.maybeWithGrouping(podMaxByWithOwners, config),
@@ -84,9 +84,13 @@ local podNetworkDeduped(dir, config) =
   local directionAttr = [{ label: 'direction', operator: tsqtsq.MatchingOperator.equal, value: dir }];
   promql.max({
     by: grouping.maybeWithGrouping(activePods.podMaxBy + ['interface'] + workloads.ownerLabels, config),
-    expr: promql.rate({
-      expr: selectors.selector('k8s_pod_network_io_bytes_total', values, attributes=directionAttr, config=config),
-    }),
+    expr: workloads.enrichWithOwners(
+      'k8s_pod_network_io_bytes_total',
+      values,
+      attributes=directionAttr,
+      useRate=true,
+      config=config,
+    ),
   });
 
 local networkBandwidthSum(dir, config) =
@@ -131,7 +135,7 @@ local networkBandwidthAvgPerPod(dir, config) =
   podCount(config)::
     local perUidPhase = promql.max({
       by: grouping.maybeWithGrouping(podMaxByWithOwners + ['k8s_pod_uid'], config),
-      expr: selectors.selector('k8s_pod_phase', values, config=config),
+      expr: workloads.enrichWithOwners('k8s_pod_phase', values, config=config),
     });
     local runningPods = promql.group({
       by: grouping.maybeWithGrouping(podMaxByWithOwners, config),

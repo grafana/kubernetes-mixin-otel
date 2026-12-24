@@ -8,7 +8,6 @@
 // equivalent at pod scope and return '0'.
 local activePods = import '../../../lib/active_pods.libsonnet';
 local grouping = import '../../../lib/grouping.libsonnet';
-local selectors = import '../../../lib/selectors.libsonnet';
 local workloads = import '../../../lib/workloads.libsonnet';
 local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
 
@@ -24,20 +23,20 @@ local byPod = ['k8s_cluster_name', 'k8s_namespace_name', 'k8s_pod_name'];
 local podUsage(metric, useRate, config) =
   workloads.filterByWorkload(
     function(ownerAttributes)
-      local raw = selectors.selector(metric, values, attributes=ownerAttributes, config=config);
-      local expr = if useRate then promql.rate({ expr: raw }) else raw;
       promql.sum({
         by: grouping.maybeWithGrouping(byPod, config),
         expr: promql.max({
           by: grouping.maybeWithGrouping(activePods.podMaxBy, config),
-          expr: expr,
+          expr: workloads.filterMetric(metric, values, ownerAttributes, useRate=useRate, config=config),
         }),
       }),
     config,
   );
 
 // Fold the six pod-keyed branches first, then apply activeOnly once outside
-// the union so k8s_pod_phase is scanned twice instead of twelve times per query.
+// the union so k8s_pod_phase is scanned twice instead of twelve times per query
+// (and stays unguarded so multi-container container requests/limits survive
+// under workloadInfoMode: 'targetInfo').
 local containerActiveSum(metric, config) =
   activePods.activeOnly(
     workloads.filterByWorkload(
@@ -46,7 +45,7 @@ local containerActiveSum(metric, config) =
           by: grouping.maybeWithGrouping(byPod, config),
           expr: promql.max({
             by: grouping.maybeWithGrouping(activePods.containerMaxBy, config),
-            expr: selectors.selector(metric, values, attributes=ownerAttributes, config=config),
+            expr: workloads.filterMetric(metric, values, ownerAttributes, config=config),
           }),
         }),
       config,
@@ -64,14 +63,14 @@ local podNetworkBandwidth(dir, config) =
           by: grouping.maybeWithGrouping(byPod, config),
           expr: promql.max({
             by: grouping.maybeWithGrouping(activePods.podMaxBy + ['interface'], config),
-            expr: promql.rate({
-              expr: selectors.selector(
-                'k8s_pod_network_io_bytes_total',
-                values,
-                attributes=directionAttr + ownerAttributes,
-                config=config,
-              ),
-            }),
+            expr: workloads.filterMetric(
+              'k8s_pod_network_io_bytes_total',
+              values,
+              ownerAttributes,
+              attributes=directionAttr,
+              useRate=true,
+              config=config,
+            ),
           }),
         }),
       config,
