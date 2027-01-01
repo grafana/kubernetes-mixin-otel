@@ -1,5 +1,13 @@
 // queries path must match the path in the kubernetes-mixin template
+local activePods = import '../../../lib/active_pods.libsonnet';
+local grouping = import '../../../lib/grouping.libsonnet';
+local podStatus = import '../../../lib/pod_status.libsonnet';
+local selectors = import '../../../lib/selectors.libsonnet';
+local workloads = import '../../../lib/workloads.libsonnet';
 local commonQueries = import './common.libsonnet';
+local tsqtsq = import 'github.com/grafana/tsqtsq/jsonnet/promql.libsonnet';
+
+local promql = tsqtsq.promql;
 
 local values = {
   k8s_cluster_name: '${cluster:pipe}',
@@ -18,7 +26,29 @@ local byNamespace = ['k8s_cluster_name', 'k8s_namespace_name'];
     commonQueries.rateSumPodLevel('k8s_pod_cpu_time_seconds_total', values, by=byNamespace, config=config),
 
   podsByNamespace(config):: '0',
-  workloadsByNamespace(config):: '0',
+  // Distinct active (Pending or Running) workloads per namespace. Deduplicate
+  // collector replicas per pod UID before filtering monotonic pod phase so a
+  // stale Running series from a replaced collector cannot overcount a finished
+  // Job while an old incarnation's Failed sample cannot hide a recreated pod of
+  // the same name when k8s_pod_uid is present; then collapse pods to one series
+  // per distinct workload and count per namespace.
+  workloadsByNamespace(config)::
+    local dedupedPhase = promql.max({
+      by: grouping.maybeWithGrouping(activePods.podMaxBy + workloads.ownerLabels + ['k8s_pod_uid'], config),
+      expr: selectors.selector('k8s_pod_phase', values, config=config),
+    });
+    local activePhase = promql.lte({
+      left: promql.gte({ left: dedupedPhase, right: podStatus.phase.pending }),
+      right: podStatus.phase.running,
+    });
+    local perWorkload = promql.group({
+      by: grouping.maybeWithGrouping(byNamespace + ['workload', 'workload_type'], config),
+      expr: workloads.labelWorkload(activePhase, config, filterType=false),
+    });
+    promql.count({
+      by: grouping.maybeWithGrouping(byNamespace, config),
+      expr: perWorkload,
+    }),
   cpuRequestsByNamespace(config):: '0',
   cpuUsageVsRequests(config):: '0',
   cpuLimitsByNamespace(config):: '0',
