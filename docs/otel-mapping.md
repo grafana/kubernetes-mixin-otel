@@ -55,7 +55,7 @@ cAdvisor-specific and require the cAdvisor endpoint.
 
 | Prometheus metric | OTel receiver metric | OTel semconv metric | Notes |
 |-------------------|---------------------|---------------------|-------|
-| `container_network_receive_bytes_total` | `k8s.pod.network.io` (direction=receive) | `k8s.pod.network.io` | Prometheus has separate tx/rx metrics; OTel uses a single metric with `direction` attribute. **Only pod-level** — no per-container network in receiver. On `Compute Resources / Namespace (Workloads)`, the "Average Container Bandwidth by Workload" panels average interface-summed per-pod bandwidth; on `Compute Resources / Workload`, they return `0` |
+| `container_network_receive_bytes_total` | `k8s.pod.network.io` (direction=receive) | `k8s.pod.network.io` | Prometheus has separate tx/rx metrics; OTel uses a single metric with `direction` attribute. **Only pod-level** — no per-container network in receiver. On `Compute Resources / Namespace (Workloads)` and `Networking / Namespace (Workload)`, the "Average Container Bandwidth by Workload" panels average interface-summed per-pod bandwidth; on `Compute Resources / Workload`, they return `0` |
 | `container_network_transmit_bytes_total` | `k8s.pod.network.io` (direction=transmit) | `k8s.pod.network.io` | Same |
 | `container_network_receive_packets_total` | **No equivalent** | _(not defined)_ | Not exposed by kubeletstatsreceiver |
 | `container_network_transmit_packets_total` | **No equivalent** | _(not defined)_ | Not exposed |
@@ -86,7 +86,7 @@ cAdvisor-specific and require the cAdvisor endpoint.
 | `kube_pod_owner` | **No metric equivalent** | _(not defined)_ | Workload topology (`namespace_workload_pod:kube_pod_owner:relabel`) is replaced in pure PromQL over the six `k8sattributesprocessor` owner labels (`k8s.{deployment,replicaset,statefulset,daemonset,job,cronjob}.name`); see Workload Attribution notes below |
 | `kube_pod_info` | Resource attributes on all pod metrics | _(resource attributes)_ | `k8s.pod.name`, `k8s.node.name`, `k8s.namespace.name` are resource attributes, not metric labels |
 
-Workload attribution notes (`Compute Resources / Namespace (Workloads)`, `Compute Resources / Workload`, and `Compute Resources / Cluster` `Workloads` column):
+Workload attribution notes (`Compute Resources / Namespace (Workloads)`, `Compute Resources / Workload`, `Networking / Namespace (Workload)`, and `Compute Resources / Cluster` `Workloads` column):
 
 - **Required owner labels:** Both the DaemonSet collector (`kubeletstats`) and Deployment collector (`k8s_cluster`) must run `k8sattributes` with matching `pod_association` (including `k8s.pod.uid`, or `k8s.namespace.name` + `k8s.pod.name` when pod IP is unavailable) and `extract.metadata` for all six attributes (`k8s.deployment.name`, `k8s.replicaset.name`, `k8s.statefulset.name`, `k8s.daemonset.name`, `k8s.job.name`, `k8s.cronjob.name`), and those six resource attributes must be promoted or copied to Prometheus labels (`k8s_<kind>_name`). A mismatch between the two collectors splits CPU/memory usage and requests across `deployment` vs `replicaset` rows. `k8s.cronjob.name` is derived via a Job-name heuristic and does not require a `batch/jobs` informer unless `k8s.cronjob.uid` is also extracted.
 - **Precedence:** Deployment takes precedence over ReplicaSet (`k8s_deployment_name` overrides `k8s_replicaset_name`), and CronJob takes precedence over Job (`k8s_cronjob_name` overrides `k8s_job_name`).

@@ -1,6 +1,8 @@
 // Renders a self-contained promtool `promql_expr_test` suite from the actual
-// workload, workload-namespace, and cluster dashboard queries. Executed by
-// `make test-workload-queries` into gitignored `tmp/workloads-test.yaml`.
+// workload, workload-namespace, namespace-by-workload, and cluster dashboard
+// queries. Executed by `make test-workload-queries` into gitignored
+// `tmp/workloads-test.yaml`.
+local namespaceByWorkloadQueries = import '../../../dashboards/network-usage/queries/namespace-by-workload.libsonnet';
 local clusterQueries = import '../../../dashboards/resources/queries/cluster.libsonnet';
 local workloadNamespaceQueries = import '../../../dashboards/resources/queries/workload-namespace.libsonnet';
 local workloadQueries = import '../../../dashboards/resources/queries/workload.libsonnet';
@@ -747,6 +749,107 @@ local suite = {
           exp_samples: [
             { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", k8s_pod_name="api-dot-1"}', value: 100 },
             { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", k8s_pod_name="web-1"}', value: 300 },
+          ],
+        },
+      ],
+    },
+
+    // 8. Networking / Namespace (Workload)
+    {
+      interval: '1m',
+      name: 'namespace-by-workload bandwidth across namespaces, kinds, interfaces and duplicate collectors',
+      input_series: [
+        // Deployment `web`, two pods: web-a receives 1 B/s on eth0 (reported by two
+        // collectors) and 2 B/s on eth1, web-b receives 5 B/s
+        {
+          series: 'k8s_pod_network_io_bytes_total{collector="a",k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-a",interface="eth0",direction="receive",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+60x5',
+        },
+        {
+          series: 'k8s_pod_network_io_bytes_total{collector="b",k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-a",interface="eth0",direction="receive",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+60x5',
+        },
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-a",interface="eth1",direction="receive",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+120x5',
+        },
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-b",interface="eth0",direction="receive",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+300x5',
+        },
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-a",interface="eth0",direction="transmit",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+600x5',
+        },
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-b",interface="eth0",direction="transmit",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+1200x5',
+        },
+        // StatefulSet in the same namespace, and Deployment in another, also named `web`
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="web-0",interface="eth0",direction="receive",k8s_statefulset_name="web"}',
+          values: '0+420x5',
+        },
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-b",k8s_pod_name="web-c",interface="eth0",direction="receive",k8s_deployment_name="web",k8s_replicaset_name="web-rs-1"}',
+          values: '0+660x5',
+        },
+        // CronJob pods carry the Job name too
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="nightly-pod",interface="eth0",direction="receive",k8s_cronjob_name="nightly",k8s_job_name="nightly-29000"}',
+          values: '0+180x5',
+        },
+        // Bare pod (must be excluded)
+        {
+          series: 'k8s_pod_network_io_bytes_total{k8s_cluster_name="c1",k8s_namespace_name="ns-a",k8s_pod_name="bare-pod",interface="eth0",direction="receive",node="n1"}',
+          values: '0+6000x5',
+        },
+      ],
+      promql_expr_test: [
+        // Interfaces sum, collectors deduplicate: (1 + 2 + 5) * 8 = 64 bit/s for ns-a/web
+        {
+          expr: render(namespaceByWorkloadQueries.receiveBandwidth(baseConfig), namespace='ns-a|ns-b'),
+          eval_time: '5m',
+          exp_samples: [
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="deployment"}', value: 64 },
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="statefulset"}', value: 56 },
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-b", workload="web", workload_type="deployment"}', value: 88 },
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="nightly", workload_type="cronjob"}', value: 24 },
+          ],
+        },
+        // Averaged over pods: (24 + 40) / 2 = 32 bit/s for ns-a/web
+        {
+          expr: render(namespaceByWorkloadQueries.avgContainerReceiveBandwidth(baseConfig), namespace='ns-a|ns-b'),
+          eval_time: '5m',
+          exp_samples: [
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="deployment"}', value: 32 },
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="statefulset"}', value: 56 },
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-b", workload="web", workload_type="deployment"}', value: 88 },
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="nightly", workload_type="cronjob"}', value: 24 },
+          ],
+        },
+        // Transmit: (10 + 20) * 8 = 240 bit/s
+        {
+          expr: render(namespaceByWorkloadQueries.transmitBandwidth(baseConfig), namespace='ns-a|ns-b'),
+          eval_time: '5m',
+          exp_samples: [
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="deployment"}', value: 240 },
+          ],
+        },
+        // Transmit, averaged over pods
+        {
+          expr: render(namespaceByWorkloadQueries.avgContainerTransmitBandwidth(baseConfig), namespace='ns-a|ns-b'),
+          eval_time: '5m',
+          exp_samples: [
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="deployment"}', value: 120 },
+          ],
+        },
+        // $type keeps the StatefulSet apart from the Deployments of the same name
+        {
+          expr: render(namespaceByWorkloadQueries.receiveBandwidth(baseConfig), namespace='ns-a|ns-b', type='statefulset'),
+          eval_time: '5m',
+          exp_samples: [
+            { labels: '{k8s_cluster_name="c1", k8s_namespace_name="ns-a", workload="web", workload_type="statefulset"}', value: 56 },
           ],
         },
       ],
